@@ -17,33 +17,138 @@ Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
 ## Prerequisites
 
-### System Tools
+### Complete Installation Guide
 
-| Tool | Required | Install | Check |
-|------|----------|---------|-------|
-| Python 3.8+ | Yes | [python.org](https://python.org) | `python3 --version` |
-| pip3 | Yes | Included with Python | `pip3 --version` |
-| Bash | Yes | Pre-installed (Linux/Mac) | `bash --version` |
-| subfinder | Yes | `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` | `subfinder -version` |
-| httpx | Yes | `go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest` | `httpx -version` |
-| jq | Yes | `apt install jq` / `brew install jq` | `jq --version` |
-
-### Quick Install (Linux/Mac)
-
+#### Step 1: Install Git
 ```bash
-# Install Go tools (requires Go 1.21+)
+# Ubuntu/Debian
+sudo apt update
+sudo apt install git -y
+
+# macOS (if not installed)
+# Git comes with Xcode Command Line Tools, or install via Homebrew:
+brew install git
+
+# Verify installation
+git --version
+# Should output: git version 2.x.x or higher
+```
+
+#### Step 2: Install Python 3.8+ and pip
+```bash
+# Ubuntu/Debian
+sudo apt update
+sudo apt install python3 python3-pip python3-venv -y
+
+# macOS (if not installed)
+# Python 3 usually comes pre-installed, or install via Homebrew:
+brew install python3
+
+# Verify Python installation
+python3 --version
+# Should output: Python 3.8.x or higher
+
+# Verify pip installation
+pip3 --version
+# Should output: pip 23.x.x or higher
+
+# Upgrade pip to latest version
+pip3 install --upgrade pip
+```
+
+#### Step 3: Install Latest Go Version
+```bash
+# Ubuntu/Debian - Install latest Go (1.24.11)
+# Remove old Go if exists
+sudo rm -rf /usr/local/go
+
+# Download latest Go
+cd /tmp
+wget https://go.dev/dl/go1.24.11.linux-amd64.tar.gz
+
+# Extract to /usr/local
+sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
+
+# Clean up downloaded file
+rm go1.24.11.linux-amd64.tar.gz
+
+# macOS - Install via Homebrew (recommended)
+brew install go
+
+# Or download manually for macOS:
+# cd /tmp
+# wget https://go.dev/dl/go1.24.11.darwin-amd64.tar.gz
+# sudo rm -rf /usr/local/go
+# sudo tar -C /usr/local -xzf go1.24.11.darwin-amd64.tar.gz
+# rm go1.24.11.darwin-amd64.tar.gz
+
+# Verify Go installation
+go version
+# Should output: go version go1.24.11 or higher
+```
+
+#### Step 4: Update PATH for Go
+```bash
+# Add Go to PATH permanently
+# For bash (most Linux systems):
+echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
+source ~/.bashrc
+
+# For zsh (macOS default):
+echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.zshrc
+source ~/.zshrc
+
+# Verify PATH is set correctly
+echo $PATH | grep go
+# Should show: /usr/local/go/bin
+
+# Test Go commands
+which go
+go env GOPATH
+```
+
+#### Step 5: Install Go Tools (subfinder, httpx)
+```bash
+# Install subfinder (subdomain enumeration)
 go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+
+# Install httpx (HTTP probing and tech detection)
 go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
 
-# Install jq
+# Verify installations
+subfinder -version
+httpx -version
+```
+
+#### Step 6: Install jq (JSON processor)
+```bash
 # Ubuntu/Debian
-sudo apt install jq
+sudo apt install jq -y
 
 # macOS
 brew install jq
 
 # Windows (via chocolatey)
 choco install jq
+
+# Verify installation
+jq --version
+# Should output: jq-1.6 or similar
+```
+
+### Quick Verification Checklist
+```bash
+# Run all these commands to verify everything is installed:
+git --version          # Should show git 2.x+
+python3 --version      # Should show Python 3.8+
+pip3 --version        # Should show pip 23.x+
+go version            # Should show go 1.24.11+
+subfinder -version    # Should show subfinder version
+httpx -version        # Should show httpx version
+jq --version          # Should show jq version
+
+# Check PATH includes Go
+echo $PATH | grep -o "/usr/local/go/bin\|~/go/bin"
 ```
 
 ### Python Packages

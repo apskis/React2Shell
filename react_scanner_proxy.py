@@ -741,9 +741,13 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.2 - UPDATED Dec 5, 2025',
+        description='React2Shell Scanner v2.5 - UPDATED Dec 5, 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.5:
+  - Updated Playbook with latest Go 1.24.11 installation
+  - Added comprehensive installation guide (Git, Python, pip, Go, PATH)
+  - Enhanced setup instructions and verification steps
 UPDATES in v2.2:
   - Added --proxy option for simpler proxy setup
   - Enhanced Playbook.md with tech-detect workflows
@@ -810,7 +814,7 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.2 - UPDATED Dec 5, 2025        ║
+║       React2Shell Scanner v2.5 - UPDATED Dec 5, 2025        ║
 ║     WAF Detection • Flight Protocol • Active Exploitation    ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
