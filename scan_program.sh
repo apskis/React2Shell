@@ -1,9 +1,9 @@
 #!/bin/bash
 #
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
-# Subdomain enumeration + live host detection + React2Shell scanning
+# Subdomain enumeration + Tech detection + React filtering + React2Shell scanning
 #
-# Version: v2.8
+# Version: v2.9
 #
 
 set -e
@@ -12,30 +12,37 @@ set -e
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
 NC='\033[0m' # No Color
+
+# Use PROXY env variable if set, otherwise use argument
+PROXY_URL="${PROXY:-}"
 
 # Print usage
 usage() {
-    echo "Usage: $0 -n PROGRAM_NAME -d DOMAINS_FILE -p PROXY_URL [OPTIONS]"
+    echo "Usage: $0 -n PROGRAM_NAME -d DOMAINS_FILE [-p PROXY_URL] [OPTIONS]"
     echo ""
     echo "Required:"
-    echo "  -n, --name NAME        Program/company name (e.g., 'mycompany')"
+    echo "  -n, --name NAME        Program/company name (e.g., 'google-ai')"
     echo "  -d, --domains FILE     Root domains file (one domain per line)"
-    echo "  -p, --proxy URL        Rotating proxy URL (required)"
-    echo "                         Example: http://user:pass@p.webshare.io:80"
+    echo ""
+    echo "Proxy (one required):"
+    echo "  -p, --proxy URL        Rotating proxy URL"
+    echo "  OR set PROXY env var:  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo ""
     echo "Options:"
-    echo "  -t, --threads NUM      Number of threads (default: 10)"
+    echo "  -t, --threads NUM      Number of threads (default: 50)"
     echo "  -o, --output DIR       Output directory (default: current directory)"
     echo "  -h, --help             Show this help message"
     echo ""
     echo "Example:"
-    echo "  $0 -n mycompany -d domains.txt -p \"http://user:pass@p.webshare.io:80\""
+    echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
+    echo "  $0 -n google-ai -d google_domains.txt"
     exit 1
 }
 
 # Default values
-THREADS=10
+THREADS=50
 OUTPUT_DIR="."
 
 # Parse arguments
@@ -83,7 +90,8 @@ if [[ -z "$ROOT_DOMAINS" ]]; then
 fi
 
 if [[ -z "$PROXY_URL" ]]; then
-    echo -e "${RED}Error: Proxy URL is required (-p)${NC}"
+    echo -e "${RED}Error: Proxy URL is required (-p or PROXY env var)${NC}"
+    echo -e "${YELLOW}Set with: export PROXY=\"http://user:pass@p.webshare.io:80\"${NC}"
     usage
 fi
 
@@ -92,77 +100,169 @@ if [[ ! -f "$ROOT_DOMAINS" ]]; then
     exit 1
 fi
 
+# Check for required tools
+check_tool() {
+    if ! command -v "$1" &> /dev/null; then
+        echo -e "${RED}Error: $1 not found. Install with:${NC}"
+        echo "  $2"
+        exit 1
+    fi
+}
+
+check_tool "subfinder" "go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
+check_tool "httpx" "go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+check_tool "jq" "sudo apt install jq -y"
+
+# Export proxy for child processes
+export HTTP_PROXY="$PROXY_URL"
+export HTTPS_PROXY="$PROXY_URL"
+export http_proxy="$PROXY_URL"
+export https_proxy="$PROXY_URL"
+
 # Create output directory if needed
 mkdir -p "$OUTPUT_DIR"
 
 # File paths
 SUBS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_subs.txt"
-LIVE_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_live.txt"
+HTTPX_JSON="${OUTPUT_DIR}/${PROGRAM_NAME}_httpx.json"
+REACT_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_react.txt"
 RESULTS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_results.json"
 REPORTS_DIR="${OUTPUT_DIR}/${PROGRAM_NAME}_reports"
 
-echo -e "${GREEN}=========================================="
-echo "  Attack Surface Scanner v2.8"
-echo "==========================================${NC}"
+# Mask credentials for display
+MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
+
+echo -e "${CYAN}"
+echo "╔═══════════════════════════════════════════════════════════════╗"
+echo "║        Attack Surface Scanner v2.9 - Tech Detection Mode      ║"
+echo "╚═══════════════════════════════════════════════════════════════╝"
+echo -e "${NC}"
 echo ""
-echo -e "Program:  ${YELLOW}$PROGRAM_NAME${NC}"
-echo -e "Domains:  ${YELLOW}$ROOT_DOMAINS${NC}"
-echo -e "Proxy:    ${YELLOW}[CONFIGURED]${NC}"
-echo -e "Threads:  ${YELLOW}$THREADS${NC}"
+echo -e "[*] Domains file: ${YELLOW}$ROOT_DOMAINS${NC}"
+echo -e "[*] Output prefix: ${YELLOW}$PROGRAM_NAME${NC}"
+echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
+echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
+echo ""
+
+# Count input domains
+DOMAIN_COUNT=$(grep -cv '^#\|^$' "$ROOT_DOMAINS" 2>/dev/null || echo "0")
+echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
 echo ""
 
 # Step 1: Subdomain enumeration (with proxy)
-echo -e "${YELLOW}[*] Step 1: Finding subdomains (via proxy)...${NC}"
-subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -o "$SUBS_FILE" -silent
+echo -e "${YELLOW}[1/4] Finding subdomains with Subfinder...${NC}"
+subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -o "$SUBS_FILE" -silent 2>/dev/null
 
-if [[ -f "$SUBS_FILE" ]]; then
+if [[ -f "$SUBS_FILE" && -s "$SUBS_FILE" ]]; then
     SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")
-    echo -e "${GREEN}[+] Found $SUBDOMAIN_COUNT subdomains${NC}"
+    echo -e "      ${GREEN}✓ Found $SUBDOMAIN_COUNT subdomains${NC}"
 else
-    echo -e "${RED}[!] No subdomains found${NC}"
-    exit 1
+    echo -e "      ${RED}✗ No subdomains found${NC}"
+    SUBDOMAIN_COUNT=0
 fi
+echo ""
 
-# Step 2: Check alive hosts (with proxy)
-echo -e "${YELLOW}[*] Step 2: Checking live targets (via proxy)...${NC}"
-cat "$SUBS_FILE" | httpx -proxy "$PROXY_URL" -silent -threads "$THREADS" -o "$LIVE_FILE"
+# Step 2: HTTP probing with tech detection (with proxy)
+echo -e "${YELLOW}[2/4] Detecting React/Next.js sites with httpx...${NC}"
 
-if [[ -f "$LIVE_FILE" ]]; then
-    LIVE_COUNT=$(wc -l < "$LIVE_FILE")
-    echo -e "${GREEN}[+] Found $LIVE_COUNT live targets${NC}"
+if [[ $SUBDOMAIN_COUNT -gt 0 ]]; then
+    # Run httpx with tech detection and JSON output
+    cat "$SUBS_FILE" | httpx -proxy "$PROXY_URL" -silent -threads "$THREADS" \
+        -tech-detect -json -o "$HTTPX_JSON" 2>/dev/null
+
+    # Filter for React/Next.js sites using jq
+    if [[ -f "$HTTPX_JSON" && -s "$HTTPX_JSON" ]]; then
+        jq -r 'select(.tech[]? | test("Next\\.js|React"; "i")) | .url' "$HTTPX_JSON" 2>/dev/null | \
+            sort -u > "$REACT_FILE"
+
+        if [[ -f "$REACT_FILE" && -s "$REACT_FILE" ]]; then
+            REACT_COUNT=$(wc -l < "$REACT_FILE")
+            echo -e "      ${GREEN}✓ Found $REACT_COUNT React/Next.js sites${NC}"
+        else
+            # Fallback: if no tech detected, use all live hosts
+            jq -r '.url' "$HTTPX_JSON" 2>/dev/null | sort -u > "$REACT_FILE"
+            REACT_COUNT=$(wc -l < "$REACT_FILE" 2>/dev/null || echo "0")
+            echo -e "      ${YELLOW}⚠ No React/Next.js detected, scanning all $REACT_COUNT live hosts${NC}"
+        fi
+    else
+        REACT_COUNT=0
+        echo -e "      ${RED}✗ No live hosts found${NC}"
+    fi
 else
-    echo -e "${RED}[!] No live targets found${NC}"
-    exit 1
+    REACT_COUNT=0
+    echo -e "      ${YELLOW}⚠ Skipped (no subdomains)${NC}"
 fi
+echo ""
 
 # Step 3: Scan for React2Shell (with proxy)
-echo -e "${YELLOW}[*] Step 3: Scanning for React2Shell (CVE-2025-55182)...${NC}"
-python3 react_scanner_proxy.py \
-    -f "$LIVE_FILE" \
-    --proxy "$PROXY_URL" \
-    -v \
-    -o "$RESULTS_FILE" \
-    -t "$THREADS" \
-    --delay 1.0
+echo -e "${YELLOW}[3/4] Scanning for CVE-2025-55182 (React2Shell)...${NC}"
+echo -e "[+] Using rotating proxy endpoint"
+echo -e "    ${CYAN}$MASKED_PROXY${NC}"
+echo ""
+
+VULNERABLE_COUNT=0
+if [[ $REACT_COUNT -gt 0 ]]; then
+    python3 react_scanner_proxy.py \
+        -f "$REACT_FILE" \
+        --proxy "$PROXY_URL" \
+        -v \
+        -o "$RESULTS_FILE" \
+        -t 10 \
+        --delay 1.0
+
+    # Count vulnerable sites
+    if [[ -f "$RESULTS_FILE" ]]; then
+        VULNERABLE_COUNT=$(jq '[.[] | select(.vulnerable == true)] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    fi
+else
+    echo -e "      ${YELLOW}⚠ Skipped (no React/Next.js targets)${NC}"
+    echo "[]" > "$RESULTS_FILE"
+fi
+echo ""
 
 # Step 4: Generate reports
-echo -e "${YELLOW}[*] Step 4: Generating reports...${NC}"
-python3 analyze_results.py \
-    -i "$RESULTS_FILE" \
-    -o "$REPORTS_DIR" \
-    --confidence medium
+echo -e "${YELLOW}[4/4] Generating bug bounty reports...${NC}"
 
+REPORT_COUNT=0
+if [[ -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 ]]; then
+    python3 analyze_results.py \
+        -i "$RESULTS_FILE" \
+        -o "$REPORTS_DIR" \
+        --confidence medium 2>/dev/null
+
+    REPORT_COUNT=$(find "$REPORTS_DIR" -name "*.md" -o -name "*.txt" 2>/dev/null | wc -l || echo "0")
+    echo -e "      ${GREEN}✓ Generated $REPORT_COUNT reports${NC}"
+else
+    mkdir -p "$REPORTS_DIR"
+    echo -e "      ${YELLOW}⚠ No vulnerable sites to report${NC}"
+fi
 echo ""
-echo -e "${GREEN}=========================================="
-echo "  SCAN COMPLETE"
-echo "==========================================${NC}"
+
+# Summary
+echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
+echo -e "${GREEN}Summary:${NC}"
+echo -e "  • Input domains:       ${YELLOW}$DOMAIN_COUNT${NC}"
+echo -e "  • Total subdomains:    ${YELLOW}$SUBDOMAIN_COUNT${NC}"
+echo -e "  • React/Next.js sites: ${YELLOW}$REACT_COUNT${NC}"
+if [[ $VULNERABLE_COUNT -gt 0 ]]; then
+    echo -e "  • ${RED}Vulnerable sites:    $VULNERABLE_COUNT${NC}"
+else
+    echo -e "  • Vulnerable sites:    ${GREEN}0${NC}"
+fi
+echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
 echo ""
-echo "  Subdomains found: $SUBDOMAIN_COUNT"
-echo "  Live targets:     $LIVE_COUNT"
+echo -e "Output files:"
+echo -e "  • Subdomains:  ${YELLOW}$SUBS_FILE${NC}"
+echo -e "  • Tech detect: ${YELLOW}$HTTPX_JSON${NC}"
+echo -e "  • React sites: ${YELLOW}$REACT_FILE${NC}"
+echo -e "  • Results:     ${YELLOW}$RESULTS_FILE${NC}"
+echo -e "  • Reports:     ${YELLOW}$REPORTS_DIR/${NC}"
 echo ""
-echo "  Output files:"
-echo "    - Subdomains: $SUBS_FILE"
-echo "    - Live hosts: $LIVE_FILE"
-echo "    - Results:    $RESULTS_FILE"
-echo "    - Reports:    $REPORTS_DIR/"
-echo ""
+
+# Exit with appropriate code
+if [[ $VULNERABLE_COUNT -gt 0 ]]; then
+    echo -e "${RED}[!] URGENT: Submit findings immediately due to active exploitation${NC}"
+    exit 0
+else
+    exit 0
+fi

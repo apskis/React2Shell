@@ -1,9 +1,9 @@
 #!/bin/bash
 #
-# fast_scan.sh - React2Shell Scanner Wrapper
-# Simplifies running the scanner suite with common options
+# fast_scan.sh - React2Shell Fast Scanner Wrapper
+# Simplified interface for attack surface scanning
 #
-# Version: v2.8
+# Version: v2.9
 #
 
 set -e
@@ -12,84 +12,79 @@ set -e
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
+CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
-# Default values
-TARGETS_FILE="targets.txt"
-DOMAINS_FILE=""
-PROGRAM_NAME=""
-OUTPUT_DIR="results"
-THREADS=10
-MODE="quick"  # quick, full, or recon
+# Use PROXY env variable if set
+PROXY_URL="${PROXY:-}"
 
 # Print banner
 print_banner() {
-    echo -e "${GREEN}"
-    echo "=========================================="
-    echo "  React2Shell Scanner Suite v2.8"
-    echo "=========================================="
+    echo -e "${CYAN}"
+    echo "╔═══════════════════════════════════════════════════════════════╗"
+    echo "║        Fast React2Shell Scanner - Tech Detection Mode         ║"
+    echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
 }
 
 # Print usage
 usage() {
-    echo "Usage: $0 [OPTIONS]"
+    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL]"
+    echo ""
+    echo "Arguments:"
+    echo "  DOMAINS_FILE     Root domains file (one domain per line)"
+    echo "  OUTPUT_PREFIX    Prefix for output files (e.g., 'google-ai')"
     echo ""
     echo "Options:"
-    echo "  -f, --file FILE        Targets file (default: targets.txt)"
-    echo "  -d, --domains FILE     Root domains file (for recon mode)"
-    echo "  -n, --name NAME        Program name (for recon mode)"
-    echo "  -p, --proxy URL        Rotating proxy URL (required)"
-    echo "                         Example: http://user:pass@p.webshare.io:80"
-    echo "  -m, --mode MODE        Scan mode (default: quick)"
-    echo "                         - quick: Fast triage of known targets"
-    echo "                         - full:  Detailed scan with reports"
-    echo "                         - recon: Full attack surface discovery"
-    echo "                                  (subfinder + httpx + scanner)"
-    echo "  -t, --threads NUM      Number of threads (default: 10)"
-    echo "  -o, --output DIR       Output directory (default: results)"
-    echo "  -h, --help             Show this help message"
+    echo "  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)"
+    echo "  -t, --threads N  Number of threads (default: 50)"
+    echo "  -o, --output DIR Output directory (default: results)"
+    echo "  -h, --help       Show this help message"
+    echo ""
+    echo "Proxy Setup (REQUIRED - choose one):"
+    echo "  Option 1: Set environment variable (recommended)"
+    echo "    export PROXY=\"http://username:password@p.webshare.io:80\""
+    echo "    $0 domains.txt mycompany"
+    echo ""
+    echo "  Option 2: Pass as argument"
+    echo "    $0 domains.txt mycompany -p \"http://user:pass@p.webshare.io:80\""
     echo ""
     echo "Examples:"
-    echo "  # Quick scan of known targets"
-    echo "  $0 -f targets.txt -p \"http://user:pass@p.webshare.io:80\""
+    echo "  # Scan Google assets"
+    echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
+    echo "  $0 google_domains.txt google-ai"
     echo ""
-    echo "  # Full scan with reports"
-    echo "  $0 -f targets.txt -p \"http://user:pass@p.webshare.io:80\" -m full"
+    echo "  # Scan with custom output directory"
+    echo "  $0 company_domains.txt company-scan -o ./scans"
     echo ""
-    echo "  # Full attack surface recon (subdomain enum + scanning)"
-    echo "  $0 -d domains.txt -n mycompany -p \"http://user:pass@p.webshare.io:80\" -m recon"
-    echo ""
-    echo "Workflow:"
-    echo "  1. quick  -> quick_check_proxy.py (fast triage)"
-    echo "  2. full   -> react_scanner_proxy.py + analyze_results.py"
-    echo "  3. recon  -> subfinder + httpx + react_scanner_proxy.py + analyze_results.py"
+    echo "Pipeline:"
+    echo "  [1/4] Subfinder     → Subdomain enumeration (via proxy)"
+    echo "  [2/4] httpx         → Tech detection for React/Next.js (via proxy)"
+    echo "  [3/4] Scanner       → CVE-2025-55182 detection (via proxy)"
+    echo "  [4/4] Reports       → Bug bounty report generation"
     exit 1
 }
 
-# Parse arguments
-PROXY_URL=""
+# Default values
+THREADS=50
+OUTPUT_DIR="results"
 
+# Check for help first
+if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
+    print_banner
+    usage
+fi
+
+# Parse positional arguments
+DOMAINS_FILE="$1"
+OUTPUT_PREFIX="$2"
+shift 2 2>/dev/null || true
+
+# Parse optional arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
-        -f|--file)
-            TARGETS_FILE="$2"
-            shift 2
-            ;;
-        -d|--domains)
-            DOMAINS_FILE="$2"
-            shift 2
-            ;;
-        -n|--name)
-            PROGRAM_NAME="$2"
-            shift 2
-            ;;
         -p|--proxy)
             PROXY_URL="$2"
-            shift 2
-            ;;
-        -m|--mode)
-            MODE="$2"
             shift 2
             ;;
         -t|--threads)
@@ -110,157 +105,89 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Validate required arguments
-if [[ -z "$PROXY_URL" ]]; then
-    echo -e "${RED}Error: Proxy URL is required (-p)${NC}"
-    echo ""
+# Validate arguments
+if [[ -z "$DOMAINS_FILE" ]]; then
+    echo -e "${RED}Error: Domains file is required${NC}"
     usage
 fi
 
-# Check Python dependencies
+if [[ -z "$OUTPUT_PREFIX" ]]; then
+    echo -e "${RED}Error: Output prefix is required${NC}"
+    usage
+fi
+
+if [[ ! -f "$DOMAINS_FILE" ]]; then
+    echo -e "${RED}Error: Domains file not found: $DOMAINS_FILE${NC}"
+    exit 1
+fi
+
+if [[ -z "$PROXY_URL" ]]; then
+    echo -e "${RED}Error: Proxy URL is required${NC}"
+    echo ""
+    echo -e "${YELLOW}Set the PROXY environment variable:${NC}"
+    echo "  export PROXY=\"http://username:password@p.webshare.io:80\""
+    echo ""
+    echo -e "${YELLOW}Or pass it as an argument:${NC}"
+    echo "  $0 $DOMAINS_FILE $OUTPUT_PREFIX -p \"http://user:pass@p.webshare.io:80\""
+    exit 1
+fi
+
+# Export PROXY for child scripts
+export PROXY="$PROXY_URL"
+
+# Check dependencies
 check_deps() {
-    echo -e "${YELLOW}[*] Checking dependencies...${NC}"
-    if ! python3 -c "import requests" 2>/dev/null; then
-        echo -e "${RED}[!] Missing 'requests' module. Installing...${NC}"
-        pip3 install -r requirements.txt
-    fi
-    echo -e "${GREEN}[+] Dependencies OK${NC}"
-}
+    local missing=0
 
-# Run quick scan
-run_quick_scan() {
-    if [[ ! -f "$TARGETS_FILE" ]]; then
-        echo -e "${RED}Error: Targets file not found: $TARGETS_FILE${NC}"
-        exit 1
-    fi
-
-    echo -e "${YELLOW}[*] Running quick scan...${NC}"
-    echo ""
-
-    python3 quick_check_proxy.py \
-        -f "$TARGETS_FILE" \
-        --proxy-url "$PROXY_URL" \
-        -t "$THREADS"
-
-    echo ""
-    echo -e "${GREEN}[+] Quick scan complete${NC}"
-}
-
-# Run full scan
-run_full_scan() {
-    if [[ ! -f "$TARGETS_FILE" ]]; then
-        echo -e "${RED}Error: Targets file not found: $TARGETS_FILE${NC}"
-        exit 1
-    fi
-
-    mkdir -p "$OUTPUT_DIR"
-
-    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-    RESULTS_FILE="${OUTPUT_DIR}/scan_${TIMESTAMP}.json"
-    REPORTS_DIR="${OUTPUT_DIR}/reports_${TIMESTAMP}"
-
-    echo -e "${YELLOW}[*] Running full scan...${NC}"
-    echo -e "    Output: $RESULTS_FILE"
-    echo ""
-
-    # Run main scanner
-    python3 react_scanner_proxy.py \
-        -f "$TARGETS_FILE" \
-        --proxy "$PROXY_URL" \
-        -t "$THREADS" \
-        -v \
-        -o "$RESULTS_FILE"
-
-    echo ""
-    echo -e "${YELLOW}[*] Generating reports...${NC}"
-
-    # Generate reports
-    python3 analyze_results.py \
-        -i "$RESULTS_FILE" \
-        -o "$REPORTS_DIR" \
-        --confidence medium
-
-    echo ""
-    echo -e "${GREEN}=========================================="
-    echo "  SCAN COMPLETE"
-    echo "==========================================${NC}"
-    echo ""
-    echo "Results: $RESULTS_FILE"
-    echo "Reports: $REPORTS_DIR/"
-    echo ""
-}
-
-# Run recon mode (full attack surface discovery)
-run_recon_scan() {
-    if [[ -z "$DOMAINS_FILE" ]]; then
-        echo -e "${RED}Error: Domains file is required for recon mode (-d)${NC}"
-        usage
-    fi
-
-    if [[ ! -f "$DOMAINS_FILE" ]]; then
-        echo -e "${RED}Error: Domains file not found: $DOMAINS_FILE${NC}"
-        exit 1
-    fi
-
-    if [[ -z "$PROGRAM_NAME" ]]; then
-        echo -e "${RED}Error: Program name is required for recon mode (-n)${NC}"
-        usage
-    fi
-
-    # Check for required tools
     if ! command -v subfinder &> /dev/null; then
-        echo -e "${RED}Error: subfinder not found. Install with:${NC}"
-        echo "  go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
-        exit 1
+        echo -e "${RED}[!] subfinder not found${NC}"
+        echo "    Install: go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
+        missing=1
     fi
 
     if ! command -v httpx &> /dev/null; then
-        echo -e "${RED}Error: httpx not found. Install with:${NC}"
-        echo "  go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
-        exit 1
+        echo -e "${RED}[!] httpx not found${NC}"
+        echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+        missing=1
     fi
 
-    echo -e "${YELLOW}[*] Running full attack surface recon...${NC}"
-    echo ""
+    if ! command -v jq &> /dev/null; then
+        echo -e "${RED}[!] jq not found${NC}"
+        echo "    Install: sudo apt install jq -y"
+        missing=1
+    fi
 
-    # Call scan_program.sh with all arguments
-    ./scan_program.sh \
-        -n "$PROGRAM_NAME" \
-        -d "$DOMAINS_FILE" \
-        -p "$PROXY_URL" \
-        -t "$THREADS" \
-        -o "$OUTPUT_DIR"
+    if ! python3 -c "import requests" 2>/dev/null; then
+        echo -e "${RED}[!] Python requests module not found${NC}"
+        echo "    Install: pip3 install requests"
+        missing=1
+    fi
+
+    if [[ $missing -eq 1 ]]; then
+        echo ""
+        echo -e "${RED}Please install missing dependencies and try again${NC}"
+        exit 1
+    fi
 }
 
-# Main
+# Main execution
 print_banner
+
+echo -e "[*] Domains file: ${YELLOW}$DOMAINS_FILE${NC}"
+echo -e "[*] Output prefix: ${YELLOW}$OUTPUT_PREFIX${NC}"
+echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
+echo ""
+
+# Check dependencies silently
 check_deps
 
-echo -e "Mode:    ${YELLOW}$MODE${NC}"
-echo -e "Threads: ${YELLOW}$THREADS${NC}"
+# Create output directory
+mkdir -p "$OUTPUT_DIR"
 
-case $MODE in
-    quick)
-        TARGET_COUNT=$(grep -cv '^#\|^$' "$TARGETS_FILE" 2>/dev/null || echo "0")
-        echo -e "Targets: ${YELLOW}$TARGET_COUNT${NC} from $TARGETS_FILE"
-        echo ""
-        run_quick_scan
-        ;;
-    full)
-        TARGET_COUNT=$(grep -cv '^#\|^$' "$TARGETS_FILE" 2>/dev/null || echo "0")
-        echo -e "Targets: ${YELLOW}$TARGET_COUNT${NC} from $TARGETS_FILE"
-        echo ""
-        run_full_scan
-        ;;
-    recon)
-        DOMAIN_COUNT=$(grep -cv '^#\|^$' "$DOMAINS_FILE" 2>/dev/null || echo "0")
-        echo -e "Domains: ${YELLOW}$DOMAIN_COUNT${NC} from $DOMAINS_FILE"
-        echo -e "Program: ${YELLOW}$PROGRAM_NAME${NC}"
-        echo ""
-        run_recon_scan
-        ;;
-    *)
-        echo -e "${RED}Error: Invalid mode '$MODE'. Use 'quick', 'full', or 'recon'${NC}"
-        exit 1
-        ;;
-esac
+# Run the full scan pipeline
+./scan_program.sh \
+    -n "$OUTPUT_PREFIX" \
+    -d "$DOMAINS_FILE" \
+    -p "$PROXY_URL" \
+    -t "$THREADS" \
+    -o "$OUTPUT_DIR"
