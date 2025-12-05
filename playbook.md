@@ -15,11 +15,30 @@ Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
 ---
 
+## Prerequisites
+
+| Tool | Required | Check Command |
+|------|----------|---------------|
+| Python 3.8+ | Yes | `python3 --version` |
+| pip3 | Yes | `pip3 --version` |
+| Bash | Yes (for fast_scan.sh) | `bash --version` |
+
+**Python Packages (installed via requirements.txt):**
+- `requests>=2.31.0` - HTTP library
+- `urllib3>=2.0.0` - HTTP client
+
+---
+
 ## Setup
 
 ### 1. Install Dependencies
 ```bash
 pip3 install -r requirements.txt
+```
+
+Or install manually:
+```bash
+pip3 install requests urllib3
 ```
 
 ### 2. Get Proxy Credentials
