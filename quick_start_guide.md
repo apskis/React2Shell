@@ -1,33 +1,30 @@
-# 1. Create all scripts
-# Copy each script above into separate files
-
-# 2. Install dependencies
+# 1. Install dependencies
 pip3 install requests
 
-# 3. Setup proxies
-python3 setup_webshare_proxies.py --api-key YOUR_KEY
+# 2. Setup rotating proxy (RECOMMENDED - easier)
+# Get credentials from Webshare.io dashboard > Proxy List
+python3 setup_webshare_proxies.py --rotating --username "ionsecurity-US-rotate" --password "K5w2IS4xGGCn"
 
-# 4. Create targets list
+# Alternative: Download proxy list (if you prefer)
+# python3 setup_webshare_proxies.py --api-key YOUR_API_KEY
+
+# 3. Create targets list
 nano targets.txt
 # Add your targets, one per line
 
-# 5. Run main scanner
-python3 react_scanner_proxy.py \
-  -f targets.txt \
-  --proxy-file proxies.txt \
-  -v \
-  -o results.json
+# 4. Run main scanner with rotating proxy (EASIEST)
+python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://ionsecurity-US-rotate:K5w2IS4xGGCn@p.webshare.io:80" -v -o results.json
 
-# 6. Generate reports
-python3 analyze_results.py \
-  -i results.json \
-  -o reports/ \
-  --confidence high
+# Alternative: Use proxy list file
+# python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt -v -o results.json
 
-# 7. Safe PoC validation (for specific target)
-python3 safe_poc_validator.py \
-  -u https://vulnerable-target.com \
-  --proxy http://user:pass@proxy:port \
-  -o evidence.json
+# 5. Generate reports
+python3 analyze_results.py -i results.json -o reports/ --confidence high
+
+# 6. Safe PoC validation (for specific target)
+python3 safe_poc_validator.py -u https://vulnerable-target.com --proxy "http://ionsecurity-US-rotate:K5w2IS4xGGCn@p.webshare.io:80" -o evidence.json
+
+# 7. Quick check with rotating proxy
+python3 quick_check_proxy.py -f targets.txt --proxy-url "http://ionsecurity-US-rotate:K5w2IS4xGGCn@p.webshare.io:80"
 
 # 8. Submit reports to bug bounty programs!

@@ -44,8 +44,16 @@ def load_proxies(proxy_file):
     
     return proxies
 
-def get_random_proxy(proxy_list):
-    """Get random proxy from list"""
+def get_proxy(proxy_url=None, proxy_list=None):
+    """Get proxy - either single rotating endpoint or random from list"""
+    # Use rotating endpoint if provided (easier - recommended)
+    if proxy_url:
+        return {
+            'http': proxy_url,
+            'https': proxy_url
+        }
+    
+    # Otherwise use proxy list
     if not proxy_list:
         return None
     
@@ -72,12 +80,12 @@ def check_waf(url, proxies, headers):
     except:
         return None
 
-def check_single_target(url, proxy_list, timeout=8):
+def check_single_target(url, proxy_url=None, proxy_list=None, timeout=8):
     """Quick check for React version with proxy - UPDATED"""
     if not url.startswith(('http://', 'https://')):
         url = 'https://' + url
     
-    proxies = get_random_proxy(proxy_list)
+    proxies = get_proxy(proxy_url=proxy_url, proxy_list=proxy_list)
     headers = {'User-Agent': random.choice(USER_AGENTS)}
     
     try:
@@ -104,8 +112,8 @@ def check_single_target(url, proxy_list, timeout=8):
         for js_path in js_files:
             js_url = urljoin(url, js_path)
             
-            # Rotate proxy for each request
-            proxies = get_random_proxy(proxy_list)
+            # Get proxy for each request (rotating endpoint handles rotation automatically)
+            proxies = get_proxy(proxy_url=proxy_url, proxy_list=proxy_list)
             headers = {'User-Agent': random.choice(USER_AGENTS)}
             
             try:
@@ -142,14 +150,28 @@ def main():
         description='Quick React2Shell checker - UPDATED Dec 5, 2025'
     )
     parser.add_argument('-f', '--file', required=True, help='Target file')
-    parser.add_argument('--proxy-file', required=True, help='Proxy file (Webshare format)')
+    parser.add_argument('--proxy-url', help='Single rotating proxy endpoint (e.g., http://user:pass@p.webshare.io:80) - RECOMMENDED')
+    parser.add_argument('--proxy-file', help='Proxy file (Webshare format) - alternative to --proxy-url')
     parser.add_argument('-t', '--threads', type=int, default=10, help='Threads (default: 10)')
     args = parser.parse_args()
     
-    # Load proxies
-    print("[*] Loading proxies...")
-    proxies = load_proxies(args.proxy_file)
-    print(f"[+] Loaded {len(proxies)} proxies")
+    # Validate proxy arguments
+    if not args.proxy_url and not args.proxy_file:
+        print("[!] Error: Either --proxy-url or --proxy-file is required")
+        return
+    
+    proxy_url = None
+    proxy_list = None
+    
+    if args.proxy_url:
+        # Use rotating proxy endpoint (easier - recommended)
+        proxy_url = args.proxy_url
+        print(f"[+] Using rotating proxy endpoint")
+    else:
+        # Load proxies from file
+        print("[*] Loading proxies from file...")
+        proxy_list = load_proxies(args.proxy_file)
+        print(f"[+] Loaded {len(proxy_list)} proxies")
     
     # Load targets
     with open(args.file) as f:
@@ -160,7 +182,7 @@ def main():
     
     # Scan with threading
     with ThreadPoolExecutor(max_workers=args.threads) as executor:
-        futures = {executor.submit(check_single_target, url, proxies): url for url in targets}
+        futures = {executor.submit(check_single_target, url, proxy_url, proxy_list): url for url in targets}
         
         for future in as_completed(futures):
             result = future.result()

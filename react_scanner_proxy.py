@@ -34,15 +34,22 @@ USER_AGENTS = [
 
 
 class ProxyManager:
-    """Manages proxy rotation with health checks"""
+    """Manages proxy rotation with health checks or single rotating endpoint"""
     
-    def __init__(self, proxy_file=None, proxy_list=None, check_health=True):
+    def __init__(self, proxy_file=None, proxy_list=None, proxy_url=None, check_health=True):
         self.proxies = []
         self.proxy_queue = deque()
         self.dead_proxies = set()
         self.check_health = check_health
+        self.rotating_proxy = None  # Single rotating endpoint
         
-        # Load proxies from file or list
+        # Support for Webshare.io rotating proxy endpoint (easier option)
+        if proxy_url:
+            self.rotating_proxy = proxy_url
+            print(f"[+] Using rotating proxy endpoint: {proxy_url[:50]}...")
+            return
+        
+        # Load proxies from file or list (backward compatibility)
         if proxy_file:
             self.load_from_file(proxy_file)
         elif proxy_list:
@@ -51,7 +58,7 @@ class ProxyManager:
         # Initialize queue
         self.proxy_queue = deque(self.proxies)
         
-        # Health check if enabled
+        # Health check if enabled (only for proxy lists, not rotating endpoint)
         if self.check_health and self.proxies:
             print(f"[*] Checking health of {len(self.proxies)} proxies...")
             self.health_check_all()
@@ -156,7 +163,15 @@ class ProxyManager:
         print(f"[+] Health check complete: {len(alive_proxies)}/{len(self.proxies) + len(self.dead_proxies)} proxies alive")
     
     def get_proxy(self):
-        """Get next proxy in rotation"""
+        """Get next proxy in rotation or return rotating endpoint"""
+        # If using rotating endpoint, always return the same URL (it rotates automatically)
+        if self.rotating_proxy:
+            return {
+                'http': self.rotating_proxy,
+                'https': self.rotating_proxy
+            }
+        
+        # Otherwise, use proxy list rotation
         if not self.proxy_queue:
             # Refill queue if empty
             if not self.proxies:
@@ -172,8 +187,12 @@ class ProxyManager:
         }
     
     def mark_dead(self, proxy_dict):
-        """Mark a proxy as dead and remove from rotation"""
+        """Mark a proxy as dead and remove from rotation (not used for rotating endpoints)"""
         if not proxy_dict:
+            return
+        
+        # Don't mark rotating endpoint as dead - it's managed by the service
+        if self.rotating_proxy:
             return
         
         proxy_url = proxy_dict.get('http') or proxy_dict.get('https')
@@ -693,13 +712,16 @@ UPDATES in v2.1:
   - Threat context included
 
 Examples:
-  # Basic scan with proxies
-  python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt
+  # Basic scan with rotating proxy (RECOMMENDED - easier)
+  python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://user:pass@p.webshare.io:80"
 
-  # Verbose scan with results
+  # Verbose scan with rotating proxy
+  python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://user:pass@p.webshare.io:80" -v -o results.json
+
+  # Using proxy list (alternative)
   python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt -v -o results.json
 
-  # Fast scan (skip health check)
+  # Fast scan with proxy list (skip health check)
   python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt --no-health-check -t 10
         """
     )
@@ -712,10 +734,12 @@ Examples:
                        help='Output format (default: json)')
     
     # Proxy settings
+    parser.add_argument('--proxy-url',
+                       help='Single rotating proxy endpoint (e.g., http://user:pass@p.webshare.io:80) - RECOMMENDED')
     parser.add_argument('--proxy-file',
-                       help='File containing proxy list (Webshare.io format)')
+                       help='File containing proxy list (Webshare.io format) - alternative to --proxy-url')
     parser.add_argument('--no-health-check', action='store_true',
-                       help='Skip proxy health check (faster startup)')
+                       help='Skip proxy health check (faster startup, only for proxy lists)')
     
     # Performance settings
     parser.add_argument('-t', '--threads', type=int, default=5,
@@ -748,19 +772,29 @@ Examples:
     
     # Initialize proxy manager
     proxy_manager = None
-    if args.proxy_file:
+    if args.proxy_url:
+        # Use rotating proxy endpoint (easier - recommended)
+        proxy_manager = ProxyManager(
+            proxy_url=args.proxy_url,
+            check_health=False  # No health check needed for rotating endpoint
+        )
+        print(f"[+] Using rotating proxy endpoint")
+    elif args.proxy_file:
+        # Use proxy list (backward compatibility)
         proxy_manager = ProxyManager(
             proxy_file=args.proxy_file,
             check_health=not args.no_health_check
         )
         
-        if not proxy_manager.proxies:
+        if not proxy_manager.proxies and not proxy_manager.rotating_proxy:
             print("[!] No working proxies available. Exiting.")
             return
         
-        print(f"[+] Using {len(proxy_manager.proxies)} proxies for rotation")
+        if proxy_manager.proxies:
+            print(f"[+] Using {len(proxy_manager.proxies)} proxies for rotation")
     else:
-        print("[*] No proxy file specified, running without proxies")
+        print("[*] No proxy specified, running without proxies")
+        print("[*] Tip: Use --proxy-url for Webshare.io rotating endpoint (easier)")
     
     # Initialize scanner
     scanner = ReactScanner(
@@ -798,8 +832,12 @@ Examples:
     
     if proxy_manager:
         print(f"\nProxy Stats:")
-        print(f"  - Active Proxies: {len(proxy_manager.proxies)}")
-        print(f"  - Dead Proxies: {len(proxy_manager.dead_proxies)}")
+        if proxy_manager.rotating_proxy:
+            print(f"  - Type: Rotating endpoint")
+            print(f"  - Endpoint: {proxy_manager.rotating_proxy[:60]}...")
+        else:
+            print(f"  - Active Proxies: {len(proxy_manager.proxies)}")
+            print(f"  - Dead Proxies: {len(proxy_manager.dead_proxies)}")
     
     print("=" * 60)
     

@@ -1,6 +1,0 @@
-git add .gitignore GIT_COMMANDS.md
-git commit -m "Initial commit: React2Shell scanner suite v1.0.0 - Add React2Shell (CVE-2025-55182) scanner with proxy support - Add Webshare.io proxy setup script - Add safe PoC validator for bug bounty submissions - Add results analyzer with report generation - Add quick proxy checker for fast triage - Fix datetime import issues in setup_webshare_proxies.py - Fix datetime formatting in analyze_results.py - Add requirements.txt with dependencies - Add .gitignore for Python projects"
-git tag -a v1.0.0 -m "Version 1.0.0 - Initial release: Multi-target scanner with proxy rotation, WAF detection, Flight protocol verification, React 19.x vulnerability detection, Bug bounty report generation, Safe PoC validation, Fixed datetime import and formatting issues"
-git push origin main
-git push origin v1.0.0
-
