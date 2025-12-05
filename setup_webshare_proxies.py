@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
 Helper script to download and format Webshare.io proxies
+
+Version: v2.8
 """
 
 import requests

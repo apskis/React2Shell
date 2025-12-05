@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """
-Safe React2Shell PoC Validator - UPDATED Dec 5, 2025
-For bug bounty submission evidence
+Safe React2Shell PoC Validator - For bug bounty submission evidence
+
+Version: v2.8
+Updated: December 2025
 """
 
 import requests
@@ -159,12 +161,12 @@ def safe_validation(target_url, callback_url=None, proxy=None):
                 if flight_markers:
                     is_vulnerable = True
                     confidence = "high"
-                    print(f"    [🔴] VULNERABLE - Status: {response.status_code}")
+                    print(f"    [\033[91mCRITICAL\033[0m] VULNERABLE - Status: {response.status_code}")
                     print(f"    Flight protocol markers detected:")
                     for marker in flight_markers:
                         print(f"      • {marker}")
                 else:
-                    print(f"    [🟡] Endpoint exists (HTTP {response.status_code}) but unclear")
+                    print(f"    [\033[93mWARNING\033[0m] Endpoint exists (HTTP {response.status_code}) but unclear")
                     confidence = "medium"
             else:
                 print(f"    [✓] Not vulnerable (HTTP {response.status_code})")
@@ -240,7 +242,7 @@ def main():
     print(f"Vulnerable endpoints: {len(vulnerable_endpoints)}")
     
     if vulnerable_endpoints:
-        print(f"\n[🔴] VULNERABILITY CONFIRMED")
+        print(f"\n[\033[91mCRITICAL\033[0m] VULNERABILITY CONFIRMED")
         print(f"    Confidence: HIGH")
         print(f"    Evidence: Flight protocol markers detected")
         print(f"\n[!] URGENT ACTION REQUIRED:")

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Quick React2Shell checker with proxy support - UPDATED Dec 5, 2025
+Quick React2Shell checker with proxy support
 Fast triage for large target lists
+
+Version: v2.8
+Updated: December 2025
 """
 
 import requests
@@ -129,11 +132,11 @@ def check_single_target(url, proxy_url=None, proxy_list=None, timeout=8):
                 
                 # UPDATED: Check for React 19.0-19.2.0 specifically
                 if re.search(r'react-server-dom.*19\.[0-2]\.0', js_resp.text):
-                    return f"🔴 VULNERABLE: {url}{waf_note} - React 19.x RSC detected"
+                    return f"[\033[91mCRITICAL\033[0m] VULNERABLE: {url}{waf_note} - React 19.x RSC detected"
                 
                 # Check for React 19 with RSC
                 if 'react-server-dom' in js_resp.text and re.search(r'"19\.[0-2]\.', js_resp.text):
-                    return f"🟡 SUSPICIOUS: {url}{waf_note} - React 19 + RSC"
+                    return f"[\033[93mWARNING\033[0m] SUSPICIOUS: {url}{waf_note} - React 19 + RSC"
                 
                 # Check for Flight protocol markers
                 if any(marker in js_resp.text for marker in ['$$', 'Symbol(react']):

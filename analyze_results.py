@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Analyze scan results and generate bug bounty reports - UPDATED Dec 5, 2025
+Analyze scan results and generate bug bounty reports
 Includes threat context and WAF information
+
+Version: v2.8
+Updated: December 2025
 """
 
 import json
@@ -29,7 +32,7 @@ def generate_report(result):
 - **Confidence Level**: {confidence.upper()}
 - **WAF Protection**: {waf.get('waf_type', 'None detected')}
 
-## ⚠️ ACTIVE EXPLOITATION ALERT
+## [\033[93mALERT\033[0m] ACTIVE EXPLOITATION ALERT
 
 **CRITICAL THREAT CONTEXT:**
 - **Status**: ACTIVELY EXPLOITED IN THE WILD (Dec 3, 2025 onwards)

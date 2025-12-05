@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
 React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
-UPDATED: December 5, 2025 - Includes WAF detection, Flight protocol checks
+Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
+
+Version: v2.8
+Updated: December 2025
 """
 
 import requests
@@ -605,21 +608,21 @@ class ReactScanner:
         if js_findings['vulnerable_version']:
             result['vulnerable'] = True
             result['confidence'] = 'high'
-            self.log(f"🔴 VULNERABLE (HIGH): {url} - Version: {js_findings['react_version']}", "FOUND")
+            self.log(f"[\033[91mCRITICAL\033[0m] VULNERABLE (HIGH): {url} - Version: {js_findings['react_version']}", "FOUND")
         elif js_findings['react_19_detected'] and js_findings['rsc_enabled']:
             # React 19 with RSC but version unclear
             result['vulnerable'] = True
             result['confidence'] = 'medium'
-            self.log(f"🟡 VULNERABLE (MEDIUM): {url} - React 19 + RSC detected", "FOUND")
+            self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - React 19 + RSC detected", "FOUND")
         elif js_findings['server_components'] and any(e.get('flight_protocol') for e in endpoints):
             # RSC with Flight protocol confirmed
             result['vulnerable'] = True
             result['confidence'] = 'medium'
-            self.log(f"🟡 VULNERABLE (MEDIUM): {url} - RSC + Flight protocol", "FOUND")
+            self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - RSC + Flight protocol", "FOUND")
         elif header_indicators['nextjs'] or js_findings['server_components']:
             result['vulnerable'] = True
             result['confidence'] = 'low'
-            self.log(f"🟢 POSSIBLE (LOW): {url} - React/Next.js detected", "FOUND")
+            self.log(f"[\033[92mINFO\033[0m] POSSIBLE (LOW): {url} - React/Next.js detected", "FOUND")
         
         return result
     
@@ -889,9 +892,9 @@ Examples:
     else:
         print("Average: N/A (no targets scanned)")
     print(f"\nPotentially Vulnerable: {len(vulnerable)}")
-    print(f"  🔴 High Confidence: {len(high_confidence)}")
-    print(f"  🟡 Medium Confidence: {len([r for r in vulnerable if r.get('confidence') == 'medium'])}")
-    print(f"  🟢 Low Confidence: {len([r for r in vulnerable if r.get('confidence') == 'low'])}")
+    print(f"  [\033[91mCRITICAL\033[0m] High Confidence: {len(high_confidence)}")
+    print(f"  [\033[93mWARNING\033[0m] Medium Confidence: {len([r for r in vulnerable if r.get('confidence') == 'medium'])}")
+    print(f"  [\033[92mINFO\033[0m] Low Confidence: {len([r for r in vulnerable if r.get('confidence') == 'low'])}")
     print(f"\nWAF Protected Sites: {len(waf_protected)}")
     
     if proxy_manager:
@@ -908,10 +911,10 @@ Examples:
     if vulnerable:
         print("\nVULNERABLE TARGETS:")
         for result in vulnerable:
-            confidence_emoji = {"high": "🔴", "medium": "🟡", "low": "🟢"}
-            emoji = confidence_emoji.get(result.get('confidence', 'low'), "⚪")
+            confidence_label = {"high": "[\033[91mCRITICAL\033[0m]", "medium": "[\033[93mWARNING\033[0m]", "low": "[\033[92mINFO\033[0m]"}
+            label = confidence_label.get(result.get('confidence', 'low'), "[\033[90mUNKNOWN\033[0m]")
             waf = f" [WAF: {result['waf_protection']['waf_type']}]" if result.get('waf_protection', {}).get('protected') else ""
-            print(f"  {emoji} {result['url']} ({result.get('confidence', 'unknown')}){waf}")
+            print(f"  {label} {result['url']} ({result.get('confidence', 'unknown')}){waf}")
     
     # Save results
     save_results(results, args.format, args.output)

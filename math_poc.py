@@ -2,6 +2,8 @@
 """
 Math-based PoC - Demonstrates code execution with harmless calculation
 This attempts to trigger actual code execution on the server to prove RCE
+
+Version: v2.8
 """
 
 import requests
@@ -189,12 +191,12 @@ def main():
         print(f"Result Found in Response: {'YES' if result['result_found'] else 'NO'}")
         
         if result['result_found']:
-            print(f"\n[🔴] CODE EXECUTION CONFIRMED")
+            print(f"\n[\033[91mCRITICAL\033[0m] CODE EXECUTION CONFIRMED")
             print(f"[!] The server executed the calculation")
             print(f"[!] This proves RCE capability")
             print(f"\n[REPORT THIS TO THE BUG BOUNTY PROGRAM]")
         elif result['vulnerable']:
-            print(f"\n[🟡] Endpoint appears vulnerable but execution not confirmed")
+            print(f"\n[\033[93mWARNING\033[0m] Endpoint appears vulnerable but execution not confirmed")
             print(f"[!] May need payload adjustment for this target")
         else:
             print(f"\n[✓] No code execution detected")
