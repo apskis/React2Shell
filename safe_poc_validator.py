@@ -10,9 +10,30 @@ import argparse
 import time
 import secrets
 import urllib3
+from datetime import datetime
+import socket
 
 # Suppress SSL warnings when verification is disabled
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+def get_public_ip():
+    """Get public IP address"""
+    try:
+        response = requests.get('https://api.ipify.org?format=json', timeout=5)
+        return response.json().get('ip', 'unknown')
+    except:
+        return 'unknown'
+
+def get_local_ip():
+    """Get local IP address"""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except:
+        return 'unknown'
 
 def check_waf_protection(url):
     """Check if target has WAF protection"""
@@ -72,10 +93,19 @@ def safe_validation(target_url, callback_url=None, proxy=None):
     if proxy:
         proxies = {'http': proxy, 'https': proxy}
     
+    # Get IP addresses
+    public_ip = get_public_ip()
+    local_ip = get_local_ip()
+    timestamp = datetime.now().isoformat()
+    
     results = {
         'target': target_url,
         'waf': waf,
         'timestamp': time.time(),
+        'iso_timestamp': timestamp,
+        'public_ip': public_ip,
+        'local_ip': local_ip,
+        'researcher': 'apskis',
         'endpoints': []
     }
     
@@ -87,13 +117,21 @@ def safe_validation(target_url, callback_url=None, proxy=None):
         print(f"\n  Testing: {test_url}")
         
         try:
+            # Get IP addresses and timestamp
+            public_ip = get_public_ip()
+            local_ip = get_local_ip()
+            timestamp = datetime.now().isoformat()
+            
             # Very gentle test
             response = requests.post(
                 test_url,
                 headers={
                     'Content-Type': 'text/x-component',
                     'User-Agent': 'Security-Research/CVE-2025-55182',
-                    'X-Security-Research': 'true'
+                    'X-Security-Research': 'true',
+                    'X-Bug-Bounty-Handle': 'apskis',
+                    'X-Timestamp': timestamp,
+                    'X-Public-IP': public_ip
                 },
                 timeout=15,
                 verify=False,

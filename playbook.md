@@ -10,7 +10,10 @@ Scanner suite for CVE-2025-55182 (React Server Components RCE).
 | `quick_check_proxy.py` | Fast triage scanner |
 | `react_scanner_proxy.py` | Full detailed scanner |
 | `analyze_results.py` | Generate bug bounty reports |
-| `safe_poc_validator.py` | Validate specific targets |
+| `safe_poc_validator.py` | Validate specific targets (see poc_playbook.md) |
+| `safe_poc.py` | Safe PoC demonstration (see poc_playbook.md) |
+| `math_poc.py` | Math-based PoC proving code execution (see poc_playbook.md) |
+| `controlled_test.py` | Callback verification PoC (see poc_playbook.md) |
 | `setup_webshare_proxies.py` | Configure proxy settings |
 
 ---
@@ -21,13 +24,8 @@ Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
 #### Step 1: Install Git
 ```bash
-# Ubuntu/Debian
 sudo apt update
 sudo apt install git -y
-
-# macOS (if not installed)
-# Git comes with Xcode Command Line Tools, or install via Homebrew:
-brew install git
 
 # Verify installation
 git --version
@@ -36,13 +34,8 @@ git --version
 
 #### Step 2: Install Python 3.8+ and pip
 ```bash
-# Ubuntu/Debian
 sudo apt update
 sudo apt install python3 python3-pip python3-venv -y
-
-# macOS (if not installed)
-# Python 3 usually comes pre-installed, or install via Homebrew:
-brew install python3
 
 # Verify Python installation
 python3 --version
@@ -58,11 +51,10 @@ pip3 install --upgrade pip
 
 #### Step 3: Install Latest Go Version
 ```bash
-# Ubuntu/Debian - Install latest Go (1.24.11)
 # Remove old Go if exists
 sudo rm -rf /usr/local/go
 
-# Download latest Go
+# Download latest Go (1.24.11)
 cd /tmp
 wget https://go.dev/dl/go1.24.11.linux-amd64.tar.gz
 
@@ -72,16 +64,6 @@ sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
 # Clean up downloaded file
 rm go1.24.11.linux-amd64.tar.gz
 
-# macOS - Install via Homebrew (recommended)
-brew install go
-
-# Or download manually for macOS:
-# cd /tmp
-# wget https://go.dev/dl/go1.24.11.darwin-amd64.tar.gz
-# sudo rm -rf /usr/local/go
-# sudo tar -C /usr/local -xzf go1.24.11.darwin-amd64.tar.gz
-# rm go1.24.11.darwin-amd64.tar.gz
-
 # Verify Go installation
 go version
 # Should output: go version go1.24.11 or higher
@@ -90,13 +72,8 @@ go version
 #### Step 4: Update PATH for Go
 ```bash
 # Add Go to PATH permanently
-# For bash (most Linux systems):
 echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
 source ~/.bashrc
-
-# For zsh (macOS default):
-echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.zshrc
-source ~/.zshrc
 
 # Verify PATH is set correctly
 echo $PATH | grep go
@@ -122,18 +99,46 @@ httpx -version
 
 #### Step 6: Install jq (JSON processor)
 ```bash
-# Ubuntu/Debian
 sudo apt install jq -y
-
-# macOS
-brew install jq
-
-# Windows (via chocolatey)
-choco install jq
 
 # Verify installation
 jq --version
 # Should output: jq-1.6 or similar
+```
+
+#### Step 7: Install screen (Terminal Multiplexer - Prevents Disconnection)
+```bash
+sudo apt install screen -y
+
+# Verify installation
+screen -version
+# Should output: Screen version 4.x.x
+```
+
+#### Step 8: Setup Screen Session and Virtual Environment
+
+After installing all required packages, set up your persistent scanning environment:
+
+```bash
+# 1. Start a screen session (prevents disconnection)
+screen -S react-scan
+
+# 2. Create virtual environment (required for Ubuntu 24+ due to PEP 668)
+python3 -m venv venv
+
+# 3. Activate virtual environment
+source venv/bin/activate
+# Your prompt will show (venv) at the beginning
+
+# 4. Install Python dependencies
+pip install -r requirements.txt
+
+# 5. Verify installation
+python3 -c "import requests; print('Dependencies OK')"
+
+# You're now ready to run scans!
+# To detach from screen: Press Ctrl+A, then D
+# To reattach later: screen -r react-scan
 ```
 
 ### Quick Verification Checklist
@@ -146,6 +151,7 @@ go version            # Should show go 1.24.11+
 subfinder -version    # Should show subfinder version
 httpx -version        # Should show httpx version
 jq --version          # Should show jq version
+screen -version       # Should show screen version 4.x+
 
 # Check PATH includes Go
 echo $PATH | grep -o "/usr/local/go/bin\|~/go/bin"
@@ -153,9 +159,7 @@ echo $PATH | grep -o "/usr/local/go/bin\|~/go/bin"
 
 ### Python Packages
 
-```bash
-pip3 install -r requirements.txt
-```
+**Note:** Ubuntu 24+ blocks global `pip` installations (PEP 668). Virtual environment setup is covered in Step 8 above.
 
 Installs:
 - `requests>=2.31.0` - HTTP library
@@ -165,14 +169,17 @@ Installs:
 
 ## Setup
 
-### 1. Install Dependencies
-```bash
-pip3 install -r requirements.txt
-```
+### 1. Setup Complete
 
-Or install manually:
+If you followed Step 8 in Prerequisites, your screen session and virtual environment are already set up. If not, follow Step 8 above.
+
+**Always activate your virtual environment before running scans:**
 ```bash
-pip3 install requests urllib3
+# If not already in screen session
+screen -r react-scan
+
+# Activate virtual environment (if not already active)
+source venv/bin/activate
 ```
 
 ### 2. Get Proxy Credentials
@@ -233,10 +240,16 @@ python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://USER:PASS@p.we
 python3 analyze_results.py -i results.json -o reports/ --confidence high
 ```
 
-### Validate Single Target
-```bash
-python3 safe_poc_validator.py -u https://target.com --proxy "http://USER:PASS@p.webshare.io:80" -o evidence.json
-```
+### PoC Testing
+
+For proof-of-concept testing on vulnerable targets, see **[poc_playbook.md](poc_playbook.md)**.
+
+The PoC playbook includes:
+- Safe validation scripts
+- Benign impact demonstration
+- Callback verification testing
+- Bug bounty report templates
+- Evidence collection guidelines
 
 ---
 
@@ -277,14 +290,62 @@ python3 safe_poc_validator.py -u https://target.com --proxy "http://USER:PASS@p.
 
 ## Workflow
 
+### Running Long Scans
+
+Your screen session and virtual environment are already set up (Step 8). Now you can run scans:
+
+```bash
+# Make sure you're in screen session with venv activated
+screen -r react-scan
+source venv/bin/activate
+
+# Create targets file
+nano targets.txt
+
+# Run your scan
+./fast_scan.sh -f targets.txt -p "http://USER:PASS@p.webshare.io:80" -m full
+
+# Detach from screen (keeps scan running): Press Ctrl+A, then D
+# Your scan continues running in the background
+
+# Reattach to see progress later
+screen -r react-scan
+
+# List all screen sessions
+screen -ls
+
+# Kill a screen session (when done)
+screen -X -S react-scan quit
 ```
-1. pip3 install -r requirements.txt
-2. nano targets.txt
-3. ./fast_scan.sh -f targets.txt -p "PROXY_URL"
-4. Review terminal output
-5. ./fast_scan.sh -f targets.txt -p "PROXY_URL" -m full
-6. ls results/reports_*/
-7. Submit reports to bug bounty programs
+
+### Basic Workflow
+
+```
+1. Install required system packages (Steps 1-7 in Prerequisites)
+   - Git, Python, Go, jq, screen
+
+2. Setup screen session and virtual environment (Step 8)
+   - Start screen: screen -S react-scan
+   - Create venv: python3 -m venv venv
+   - Activate venv: source venv/bin/activate
+   - Install dependencies: pip install -r requirements.txt
+
+3. Create targets file
+   nano targets.txt
+
+4. Run your scan
+   ./fast_scan.sh -f targets.txt -p "http://USER:PASS@p.webshare.io:80" -m full
+
+5. Detach from screen (keeps scan running)
+   Press: Ctrl+A, then D
+
+6. Reattach later to check progress
+   screen -r react-scan
+
+7. View results
+   ls results/reports_*/
+
+8. Submit reports to bug bounty programs
 ```
 
 ---
