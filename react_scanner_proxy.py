@@ -1,0 +1,822 @@
+#!/usr/bin/env python3
+"""
+React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
+UPDATED: December 5, 2025 - Includes WAF detection, Flight protocol checks
+Supports Webshare.io proxy rotation with health checks
+"""
+
+import requests
+import re
+import json
+import argparse
+import concurrent.futures
+from datetime import datetime
+from urllib.parse import urljoin, urlparse
+import warnings
+import time
+import random
+from collections import deque
+warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+
+# Expanded User-Agent list for rotation
+USER_AGENTS = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0'
+]
+
+
+class ProxyManager:
+    """Manages proxy rotation with health checks"""
+    
+    def __init__(self, proxy_file=None, proxy_list=None, check_health=True):
+        self.proxies = []
+        self.proxy_queue = deque()
+        self.dead_proxies = set()
+        self.check_health = check_health
+        
+        # Load proxies from file or list
+        if proxy_file:
+            self.load_from_file(proxy_file)
+        elif proxy_list:
+            self.proxies = proxy_list
+        
+        # Initialize queue
+        self.proxy_queue = deque(self.proxies)
+        
+        # Health check if enabled
+        if self.check_health and self.proxies:
+            print(f"[*] Checking health of {len(self.proxies)} proxies...")
+            self.health_check_all()
+    
+    def load_from_file(self, filename):
+        """Load proxies from file (Webshare.io format)"""
+        try:
+            with open(filename, 'r') as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith('#'):
+                        continue
+                    
+                    # Support multiple formats:
+                    # Format 1: host:port:username:password
+                    # Format 2: username:password@host:port
+                    # Format 3: http://username:password@host:port
+                    
+                    if line.startswith('http://') or line.startswith('https://'):
+                        # Format 3
+                        self.proxies.append(line)
+                    elif '@' in line:
+                        # Format 2: username:password@host:port
+                        auth, server = line.split('@')
+                        proxy_url = f"http://{auth}@{server}"
+                        self.proxies.append(proxy_url)
+                    elif line.count(':') == 3:
+                        # Format 1: host:port:username:password
+                        parts = line.split(':')
+                        host, port, username, password = parts
+                        proxy_url = f"http://{username}:{password}@{host}:{port}"
+                        self.proxies.append(proxy_url)
+                    else:
+                        # Assume it's already in correct format or host:port
+                        if line.count(':') == 1:
+                            proxy_url = f"http://{line}"
+                        else:
+                            proxy_url = line
+                        self.proxies.append(proxy_url)
+            
+            print(f"[+] Loaded {len(self.proxies)} proxies from {filename}")
+        
+        except Exception as e:
+            print(f"[!] Error loading proxies: {str(e)}")
+    
+    def health_check_proxy(self, proxy_url, timeout=10):
+        """Check if a single proxy is alive"""
+        test_urls = [
+            'http://httpbin.org/ip',
+            'http://api.ipify.org?format=json',
+            'https://www.google.com'
+        ]
+        
+        proxies = {
+            'http': proxy_url,
+            'https': proxy_url
+        }
+        
+        for test_url in test_urls:
+            try:
+                response = requests.get(
+                    test_url,
+                    proxies=proxies,
+                    timeout=timeout,
+                    verify=False
+                )
+                
+                if response.status_code == 200:
+                    return True
+            
+            except Exception:
+                continue
+        
+        return False
+    
+    def health_check_all(self):
+        """Check health of all proxies"""
+        alive_proxies = []
+        
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+            future_to_proxy = {
+                executor.submit(self.health_check_proxy, proxy): proxy 
+                for proxy in self.proxies
+            }
+            
+            for future in concurrent.futures.as_completed(future_to_proxy):
+                proxy = future_to_proxy[future]
+                try:
+                    if future.result():
+                        alive_proxies.append(proxy)
+                        print(f"  [✓] {proxy[:50]}... - OK")
+                    else:
+                        self.dead_proxies.add(proxy)
+                        print(f"  [✗] {proxy[:50]}... - DEAD")
+                except Exception as e:
+                    self.dead_proxies.add(proxy)
+                    print(f"  [✗] {proxy[:50]}... - ERROR: {str(e)}")
+        
+        self.proxies = alive_proxies
+        self.proxy_queue = deque(alive_proxies)
+        
+        print(f"[+] Health check complete: {len(alive_proxies)}/{len(self.proxies) + len(self.dead_proxies)} proxies alive")
+    
+    def get_proxy(self):
+        """Get next proxy in rotation"""
+        if not self.proxy_queue:
+            # Refill queue if empty
+            if not self.proxies:
+                return None
+            self.proxy_queue = deque(self.proxies)
+        
+        proxy = self.proxy_queue.popleft()
+        self.proxy_queue.append(proxy)  # Put it back at the end
+        
+        return {
+            'http': proxy,
+            'https': proxy
+        }
+    
+    def mark_dead(self, proxy_dict):
+        """Mark a proxy as dead and remove from rotation"""
+        if not proxy_dict:
+            return
+        
+        proxy_url = proxy_dict.get('http') or proxy_dict.get('https')
+        if proxy_url in self.proxies:
+            self.proxies.remove(proxy_url)
+            self.dead_proxies.add(proxy_url)
+            
+            # Remove from queue
+            try:
+                self.proxy_queue.remove(proxy_url)
+            except ValueError:
+                pass
+            
+            print(f"[!] Marked proxy as dead: {proxy_url[:50]}...")
+
+
+class ReactScanner:
+    def __init__(self, timeout=10, threads=5, verbose=False, delay=1, 
+                 random_delay=True, proxy_manager=None):
+        self.timeout = timeout
+        self.threads = threads
+        self.verbose = verbose
+        self.delay = delay
+        self.random_delay = random_delay
+        self.proxy_manager = proxy_manager
+        self.request_count = 0
+        
+    def get_random_user_agent(self):
+        """Get random user agent"""
+        return random.choice(USER_AGENTS)
+    
+    def log(self, message, level="INFO"):
+        """Print log message if verbose"""
+        if self.verbose or level in ["FOUND", "ERROR", "WARN"]:
+            timestamp = datetime.now().strftime("%H:%M:%S")
+            print(f"[{timestamp}] [{level}] {message}")
+    
+    def normalize_url(self, url):
+        """Ensure URL has proper format"""
+        url = url.strip()
+        if not url.startswith(('http://', 'https://')):
+            url = 'https://' + url
+        return url
+    
+    def make_request(self, url, method='GET', **kwargs):
+        """Make HTTP request with proxy rotation, delays, and retries"""
+        # Apply delay with optional randomization
+        base_delay = self.delay
+        if self.random_delay:
+            delay_time = base_delay + random.uniform(0, 1)
+        else:
+            delay_time = base_delay
+        
+        time.sleep(delay_time)
+        
+        # Get proxy if available
+        proxies = None
+        if self.proxy_manager:
+            proxies = self.proxy_manager.get_proxy()
+        
+        # Set random user agent
+        headers = kwargs.get('headers', {})
+        headers['User-Agent'] = self.get_random_user_agent()
+        kwargs['headers'] = headers
+        
+        # Add proxies to kwargs
+        if proxies:
+            kwargs['proxies'] = proxies
+        
+        # Set verify=False for SSL
+        kwargs['verify'] = False
+        
+        # Set timeout
+        kwargs.setdefault('timeout', self.timeout)
+        
+        # Make request with retry logic
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                self.request_count += 1
+                
+                if method.upper() == 'GET':
+                    response = requests.get(url, **kwargs)
+                elif method.upper() == 'POST':
+                    response = requests.post(url, **kwargs)
+                else:
+                    raise ValueError(f"Unsupported method: {method}")
+                
+                # Check for rate limiting
+                if response.status_code == 429:
+                    self.log(f"Rate limited on {url}, waiting...", "WARN")
+                    time.sleep(60)  # Wait 1 minute
+                    continue
+                
+                return response
+            
+            except requests.exceptions.ProxyError:
+                self.log(f"Proxy error (attempt {attempt + 1}/{max_retries})", "WARN")
+                if self.proxy_manager and proxies:
+                    self.proxy_manager.mark_dead(proxies)
+                    proxies = self.proxy_manager.get_proxy()
+                    kwargs['proxies'] = proxies
+                
+                if attempt < max_retries - 1:
+                    time.sleep(2)
+                    continue
+            
+            except requests.exceptions.Timeout:
+                self.log(f"Timeout (attempt {attempt + 1}/{max_retries})", "WARN")
+                if attempt < max_retries - 1:
+                    time.sleep(2)
+                    continue
+            
+            except Exception as e:
+                self.log(f"Request error: {str(e)}", "WARN")
+                if attempt < max_retries - 1:
+                    time.sleep(2)
+                    continue
+        
+        return None
+    
+    def detect_waf_protection(self, url):
+        """
+        NEW: Detect if target is behind WAF protection
+        Important because many sites now have React2Shell WAF rules
+        """
+        
+        waf_indicators = {
+            'protected': False,
+            'waf_type': None,
+            'note': None
+        }
+        
+        response = self.make_request(url)
+        if not response:
+            return waf_indicators
+        
+        headers = response.headers
+        
+        # Check for WAF signatures
+        if 'cloudflare' in headers.get('Server', '').lower():
+            waf_indicators['protected'] = True
+            waf_indicators['waf_type'] = 'Cloudflare'
+            waf_indicators['note'] = 'Cloudflare WAF deployed React2Shell rules (Dec 2025)'
+        
+        elif 'akamai' in headers.get('Server', '').lower():
+            waf_indicators['protected'] = True
+            waf_indicators['waf_type'] = 'Akamai'
+            waf_indicators['note'] = 'Akamai protection available'
+        
+        elif 'x-amz-cf-id' in headers or 'x-amz-request-id' in headers:
+            waf_indicators['protected'] = True
+            waf_indicators['waf_type'] = 'AWS CloudFront/WAF'
+            waf_indicators['note'] = 'AWS WAF has React2Shell rules (Dec 2025)'
+        
+        elif any('goog' in str(k).lower() for k in headers.keys()):
+            waf_indicators['protected'] = True
+            waf_indicators['waf_type'] = 'Google Cloud Armor'
+            waf_indicators['note'] = 'Google Cloud Armor has React2Shell rules (Dec 2025)'
+        
+        elif 'x-sucuri' in str(headers).lower():
+            waf_indicators['protected'] = True
+            waf_indicators['waf_type'] = 'Sucuri'
+        
+        elif 'x-fastly' in str(headers).lower():
+            waf_indicators['protected'] = True
+            waf_indicators['waf_type'] = 'Fastly'
+        
+        return waf_indicators
+    
+    def check_headers(self, url):
+        """Check response headers for React/Next.js indicators"""
+        indicators = {
+            'nextjs': False,
+            'react_server': False,
+            'version_hint': None
+        }
+        
+        response = self.make_request(url, method='GET')
+        if not response:
+            return None, indicators
+        
+        # Check headers
+        powered_by = response.headers.get('X-Powered-By', '')
+        if 'Next.js' in powered_by:
+            indicators['nextjs'] = True
+            self.log(f"Found Next.js in headers: {url}", "FOUND")
+        
+        # Check for RSC content type
+        content_type = response.headers.get('Content-Type', '')
+        if 'application/x-next-rsc' in content_type:
+            indicators['react_server'] = True
+            self.log(f"Found RSC content-type: {url}", "FOUND")
+        
+        return response, indicators
+    
+    def check_javascript_bundles(self, url, response):
+        """Analyze JavaScript bundles for React versions - UPDATED"""
+        findings = {
+            'vulnerable_version': False,
+            'react_version': None,
+            'server_components': False,
+            'react_19_detected': False,
+            'rsc_enabled': False
+        }
+        
+        try:
+            # Find JS file references
+            js_pattern = r'(?:src|href)=["\']([^"\']*\.js[^"\']*)["\']'
+            js_links = re.findall(js_pattern, response.text)
+            
+            # Check first 10 JS files
+            for js_path in js_links[:10]:
+                js_url = urljoin(url, js_path)
+                
+                js_response = self.make_request(js_url)
+                if not js_response:
+                    continue
+                
+                js_content = js_response.text
+                
+                # NEW: More specific React 19 detection
+                if re.search(r'"version"\s*:\s*"19\.[0-2]\.', js_content):
+                    findings['react_19_detected'] = True
+                    self.log(f"Found React 19.x: {js_url}", "FOUND")
+                
+                # Check for React Server Components
+                if 'react-server-dom' in js_content:
+                    findings['server_components'] = True
+                    findings['rsc_enabled'] = True
+                    self.log(f"Found react-server-dom in {js_url}", "FOUND")
+                
+                # Check for vulnerable versions (React 19.0.0, 19.1.0, 19.1.1, 19.2.0)
+                version_patterns = [
+                    r'react-server-dom-webpack["\']?\s*:\s*["\']19\.0\.0["\']',
+                    r'react-server-dom-webpack["\']?\s*:\s*["\']19\.1\.[0-1]["\']',
+                    r'react-server-dom-webpack["\']?\s*:\s*["\']19\.2\.0["\']',
+                    r'"react":\s*"19\.0\.0"',
+                    r'"react":\s*"19\.1\.[0-1]"',
+                    r'"react":\s*"19\.2\.0"',
+                    r'react-server-dom-webpack@19\.0\.0',
+                    r'react-server-dom-webpack@19\.1\.[0-1]',
+                    r'react-server-dom-webpack@19\.2\.0',
+                ]
+                
+                for pattern in version_patterns:
+                    match = re.search(pattern, js_content)
+                    if match:
+                        findings['vulnerable_version'] = True
+                        findings['react_version'] = match.group(0)
+                        self.log(f"CONFIRMED VULNERABLE VERSION: {match.group(0)}", "FOUND")
+                        break
+                
+                if findings['vulnerable_version']:
+                    break
+            
+            return findings
+        
+        except Exception as e:
+            self.log(f"Error analyzing JS bundles: {str(e)}", "ERROR")
+            return findings
+    
+    def check_rsc_endpoints(self, url):
+        """Check for React Server Component endpoints - UPDATED with Flight protocol detection"""
+        endpoints = [
+            '/_next/rsc',
+            '/api/__nextjs_action',
+            '/_next/data/development/index.json',
+            '/_next/data/production/index.json',
+            '/actions',
+            '/_next/data',
+        ]
+        
+        found_endpoints = []
+        
+        for endpoint in endpoints:
+            test_url = urljoin(url, endpoint)
+            
+            # Try POST with RSC headers
+            response = self.make_request(
+                test_url,
+                method='POST',
+                headers={
+                    'Content-Type': 'text/x-component',
+                    'Next-Action': 'test',
+                    'RSC': '1'
+                }
+            )
+            
+            if response and response.status_code in [200, 400, 405, 500]:
+                # NEW: Check for Flight protocol indicators
+                is_rsc = False
+                if response.text:
+                    flight_indicators = [
+                        '$$',  # Flight protocol marker
+                        'Symbol(',
+                        'react.element',
+                        'react.suspense'
+                    ]
+                    is_rsc = any(indicator in response.text for indicator in flight_indicators)
+                
+                found_endpoints.append({
+                    'url': test_url,
+                    'status': response.status_code,
+                    'method': 'POST',
+                    'flight_protocol': is_rsc
+                })
+                
+                if is_rsc:
+                    self.log(f"RSC Flight protocol CONFIRMED: {test_url}", "FOUND")
+                else:
+                    self.log(f"Found endpoint: {test_url} (Status: {response.status_code})", "FOUND")
+            
+            # Also try GET
+            response = self.make_request(test_url)
+            if response and response.status_code in [200, 400, 405]:
+                if not any(e['url'] == test_url for e in found_endpoints):
+                    found_endpoints.append({
+                        'url': test_url,
+                        'status': response.status_code,
+                        'method': 'GET',
+                        'flight_protocol': False
+                    })
+                    self.log(f"Found RSC endpoint: {test_url} (Status: {response.status_code})", "FOUND")
+        
+        return found_endpoints
+    
+    def scan_target(self, url):
+        """Perform complete scan on a single target - UPDATED"""
+        url = self.normalize_url(url)
+        self.log(f"Scanning: {url}", "INFO")
+        
+        result = {
+            'url': url,
+            'timestamp': datetime.now().isoformat(),
+            'vulnerable': False,
+            'confidence': 'none',
+            'indicators': {},
+            'endpoints': [],
+            'findings': {},
+            'waf_protection': {},
+            'threat_context': 'Active exploitation by Chinese APT groups (Dec 2025)'
+        }
+        
+        # NEW: Check for WAF protection
+        waf_info = self.detect_waf_protection(url)
+        result['waf_protection'] = waf_info
+        
+        if waf_info['protected']:
+            self.log(f"WAF detected: {waf_info['waf_type']}", "WARN")
+            if waf_info['note']:
+                self.log(waf_info['note'], "INFO")
+        
+        # Step 1: Check headers
+        response, header_indicators = self.check_headers(url)
+        if not response:
+            result['error'] = 'Failed to connect'
+            return result
+        
+        result['indicators'] = header_indicators
+        
+        # Step 2: Check JavaScript bundles
+        js_findings = self.check_javascript_bundles(url, response)
+        result['findings'] = js_findings
+        
+        # Step 3: Check for RSC endpoints
+        endpoints = self.check_rsc_endpoints(url)
+        result['endpoints'] = endpoints
+        
+        # Determine vulnerability status and confidence
+        if js_findings['vulnerable_version']:
+            result['vulnerable'] = True
+            result['confidence'] = 'high'
+            self.log(f"🔴 VULNERABLE (HIGH): {url} - Version: {js_findings['react_version']}", "FOUND")
+        elif js_findings['react_19_detected'] and js_findings['rsc_enabled']:
+            # React 19 with RSC but version unclear
+            result['vulnerable'] = True
+            result['confidence'] = 'medium'
+            self.log(f"🟡 VULNERABLE (MEDIUM): {url} - React 19 + RSC detected", "FOUND")
+        elif js_findings['server_components'] and any(e.get('flight_protocol') for e in endpoints):
+            # RSC with Flight protocol confirmed
+            result['vulnerable'] = True
+            result['confidence'] = 'medium'
+            self.log(f"🟡 VULNERABLE (MEDIUM): {url} - RSC + Flight protocol", "FOUND")
+        elif header_indicators['nextjs'] or js_findings['server_components']:
+            result['vulnerable'] = True
+            result['confidence'] = 'low'
+            self.log(f"🟢 POSSIBLE (LOW): {url} - React/Next.js detected", "FOUND")
+        
+        return result
+    
+    def scan_from_file(self, filename):
+        """Scan multiple targets from a file"""
+        self.log(f"Loading targets from {filename}", "INFO")
+        
+        try:
+            with open(filename, 'r') as f:
+                targets = [line.strip() for line in f if line.strip() and not line.startswith('#')]
+        except Exception as e:
+            self.log(f"Error reading file: {str(e)}", "ERROR")
+            return []
+        
+        self.log(f"Loaded {len(targets)} targets", "INFO")
+        
+        results = []
+        
+        # Use threading for parallel scanning
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.threads) as executor:
+            future_to_url = {executor.submit(self.scan_target, url): url for url in targets}
+            
+            for future in concurrent.futures.as_completed(future_to_url):
+                url = future_to_url[future]
+                try:
+                    result = future.result()
+                    results.append(result)
+                except Exception as e:
+                    self.log(f"Exception scanning {url}: {str(e)}", "ERROR")
+                    results.append({
+                        'url': url,
+                        'error': str(e),
+                        'vulnerable': False
+                    })
+        
+        return results
+
+
+def save_results(results, output_format='json', output_file=None):
+    """Save scan results to file"""
+    if output_format == 'json':
+        output = json.dumps(results, indent=2)
+        if output_file:
+            with open(output_file, 'w') as f:
+                f.write(output)
+            print(f"\n[+] Results saved to {output_file}")
+        else:
+            print(output)
+    
+    elif output_format == 'csv':
+        import csv
+        if not output_file:
+            output_file = f'scan_results_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv'
+        
+        with open(output_file, 'w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(['URL', 'Vulnerable', 'Confidence', 'React19', 'RSC', 'WAF', 'Endpoints'])
+            
+            for result in results:
+                writer.writerow([
+                    result['url'],
+                    result.get('vulnerable', False),
+                    result.get('confidence', 'none'),
+                    result.get('findings', {}).get('react_19_detected', False),
+                    result.get('findings', {}).get('rsc_enabled', False),
+                    result.get('waf_protection', {}).get('waf_type', 'None'),
+                    len(result.get('endpoints', []))
+                ])
+        
+        print(f"\n[+] Results saved to {output_file}")
+    
+    elif output_format == 'txt':
+        if not output_file:
+            output_file = f'scan_results_{datetime.now().strftime("%Y%m%d_%H%M%S")}.txt'
+        
+        with open(output_file, 'w') as f:
+            f.write("React2Shell (CVE-2025-55182) Scan Results\n")
+            f.write("UPDATED: December 5, 2025\n")
+            f.write("=" * 60 + "\n\n")
+            
+            vulnerable_count = sum(1 for r in results if r.get('vulnerable'))
+            f.write(f"Total Scanned: {len(results)}\n")
+            f.write(f"Potentially Vulnerable: {vulnerable_count}\n")
+            f.write(f"Scan Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n")
+            
+            f.write("THREAT CONTEXT:\n")
+            f.write("- Active exploitation by Chinese APT groups (Dec 2025)\n")
+            f.write("- 39% of cloud environments contain vulnerable instances\n")
+            f.write("- 968,000+ servers potentially vulnerable\n\n")
+            
+            for result in results:
+                if result.get('vulnerable'):
+                    confidence = result.get('confidence', 'unknown').upper()
+                    f.write(f"\n[{confidence}] {result['url']}\n")
+                    
+                    if result.get('waf_protection', {}).get('protected'):
+                        waf_type = result['waf_protection']['waf_type']
+                        f.write(f"  WAF: {waf_type}\n")
+                    
+                    if result.get('findings', {}).get('react_version'):
+                        f.write(f"  Version: {result['findings']['react_version']}\n")
+                    
+                    if result.get('findings', {}).get('react_19_detected'):
+                        f.write(f"  React 19.x: YES\n")
+                    
+                    if result.get('findings', {}).get('rsc_enabled'):
+                        f.write(f"  RSC Enabled: YES\n")
+                    
+                    if result.get('endpoints'):
+                        f.write(f"  RSC Endpoints: {len(result['endpoints'])}\n")
+                        for endpoint in result['endpoints'][:3]:
+                            flight = "✓ Flight" if endpoint.get('flight_protocol') else ""
+                            f.write(f"    - {endpoint['url']} {flight}\n")
+                    
+                    f.write("\n")
+        
+        print(f"\n[+] Results saved to {output_file}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='React2Shell Scanner v2.1 - UPDATED Dec 5, 2025',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+UPDATES in v2.1:
+  - WAF detection (Cloudflare, AWS, Google Cloud)
+  - Flight protocol verification
+  - React 19.x specific detection
+  - Threat context included
+
+Examples:
+  # Basic scan with proxies
+  python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt
+
+  # Verbose scan with results
+  python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt -v -o results.json
+
+  # Fast scan (skip health check)
+  python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt --no-health-check -t 10
+        """
+    )
+    
+    parser.add_argument('-f', '--file', required=True,
+                       help='File containing list of targets')
+    parser.add_argument('-o', '--output',
+                       help='Output file for results')
+    parser.add_argument('--format', choices=['json', 'csv', 'txt'], default='json',
+                       help='Output format (default: json)')
+    
+    # Proxy settings
+    parser.add_argument('--proxy-file',
+                       help='File containing proxy list (Webshare.io format)')
+    parser.add_argument('--no-health-check', action='store_true',
+                       help='Skip proxy health check (faster startup)')
+    
+    # Performance settings
+    parser.add_argument('-t', '--threads', type=int, default=5,
+                       help='Number of concurrent threads (default: 5)')
+    parser.add_argument('--timeout', type=int, default=10,
+                       help='Request timeout in seconds (default: 10)')
+    
+    # Rate limiting
+    parser.add_argument('--delay', type=float, default=1.0,
+                       help='Base delay between requests (default: 1.0)')
+    parser.add_argument('--no-random-delay', action='store_true',
+                       help='Disable random delay variation')
+    
+    parser.add_argument('-v', '--verbose', action='store_true',
+                       help='Verbose output')
+    
+    args = parser.parse_args()
+    
+    # Print banner
+    print("""
+╔═══════════════════════════════════════════════════════════════╗
+║       React2Shell Scanner v2.1 - UPDATED Dec 5, 2025        ║
+║     WAF Detection • Flight Protocol • Active Exploitation    ║
+╚═══════════════════════════════════════════════════════════════╝
+    """)
+    
+    print("[!] THREAT ALERT: Active exploitation by APT groups")
+    print("[!] Chinese threat actors exploiting since Dec 3, 2025")
+    print()
+    
+    # Initialize proxy manager
+    proxy_manager = None
+    if args.proxy_file:
+        proxy_manager = ProxyManager(
+            proxy_file=args.proxy_file,
+            check_health=not args.no_health_check
+        )
+        
+        if not proxy_manager.proxies:
+            print("[!] No working proxies available. Exiting.")
+            return
+        
+        print(f"[+] Using {len(proxy_manager.proxies)} proxies for rotation")
+    else:
+        print("[*] No proxy file specified, running without proxies")
+    
+    # Initialize scanner
+    scanner = ReactScanner(
+        timeout=args.timeout,
+        threads=args.threads,
+        verbose=args.verbose,
+        delay=args.delay,
+        random_delay=not args.no_random_delay,
+        proxy_manager=proxy_manager
+    )
+    
+    # Scan targets
+    start_time = datetime.now()
+    results = scanner.scan_from_file(args.file)
+    end_time = datetime.now()
+    duration = (end_time - start_time).total_seconds()
+    
+    # Print summary
+    vulnerable = [r for r in results if r.get('vulnerable')]
+    high_confidence = [r for r in vulnerable if r.get('confidence') == 'high']
+    waf_protected = [r for r in results if r.get('waf_protection', {}).get('protected')]
+    
+    print("\n" + "=" * 60)
+    print("SCAN SUMMARY")
+    print("=" * 60)
+    print(f"Total Targets Scanned: {len(results)}")
+    print(f"Total Requests Made: {scanner.request_count}")
+    print(f"Scan Duration: {duration:.1f} seconds")
+    print(f"Average: {duration/len(results):.2f}s per target")
+    print(f"\nPotentially Vulnerable: {len(vulnerable)}")
+    print(f"  🔴 High Confidence: {len(high_confidence)}")
+    print(f"  🟡 Medium Confidence: {len([r for r in vulnerable if r.get('confidence') == 'medium'])}")
+    print(f"  🟢 Low Confidence: {len([r for r in vulnerable if r.get('confidence') == 'low'])}")
+    print(f"\nWAF Protected Sites: {len(waf_protected)}")
+    
+    if proxy_manager:
+        print(f"\nProxy Stats:")
+        print(f"  - Active Proxies: {len(proxy_manager.proxies)}")
+        print(f"  - Dead Proxies: {len(proxy_manager.dead_proxies)}")
+    
+    print("=" * 60)
+    
+    if vulnerable:
+        print("\nVULNERABLE TARGETS:")
+        for result in vulnerable:
+            confidence_emoji = {"high": "🔴", "medium": "🟡", "low": "🟢"}
+            emoji = confidence_emoji.get(result.get('confidence', 'low'), "⚪")
+            waf = f" [WAF: {result['waf_protection']['waf_type']}]" if result.get('waf_protection', {}).get('protected') else ""
+            print(f"  {emoji} {result['url']} ({result.get('confidence', 'unknown')}){waf}")
+    
+    # Save results
+    save_results(results, args.format, args.output)
+    
+    print(f"\n[✓] Scan completed at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("\n[!] URGENT: Submit findings immediately due to active exploitation")
+
+
+if __name__ == '__main__':
+    main()
