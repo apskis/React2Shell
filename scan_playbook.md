@@ -136,6 +136,12 @@ pip install -r requirements.txt
 # 5. Verify installation
 python3 -c "import requests; print('Dependencies OK')"
 
+# 6. Make scripts executable (IMPORTANT - Don't forget this!)
+chmod +x *.py *.sh
+
+# Verify scripts are executable
+ls -l *.py *.sh | grep -E "^-rwx"
+
 # You're now ready to run scans!
 # To detach from screen: Press Ctrl+A, then D
 # To reattach later: screen -r react-scan
@@ -172,6 +178,12 @@ Installs:
 ### 1. Setup Complete
 
 If you followed Step 8 in Prerequisites, your screen session and virtual environment are already set up. If not, follow Step 8 above.
+
+**Important:** Make sure scripts are executable (done in Step 8, but if you missed it):
+```bash
+# Make scripts executable (run from project directory)
+chmod +x *.py *.sh
+```
 
 **Always activate your virtual environment before running scans:**
 ```bash

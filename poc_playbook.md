@@ -50,85 +50,48 @@ python3 safe_poc_validator.py -u https://target.com -o validation_evidence.json
 
 ---
 
-### Level 2: Benign Impact Demonstration
+### Level 2: Code Execution Proof (Most Convincing)
 
-**Script:** `safe_poc.py`
+**Script:** `math_poc.py` (Recommended)
 
-Demonstrates that the server processes untrusted input without causing harm.
-
-**Script:** `math_poc.py` (NEW - Recommended)
-
-Demonstrates actual code execution by performing a harmless mathematical calculation on the server.
+Demonstrates actual code execution by performing a harmless mathematical calculation on the server, with optional callback verification for maximum proof.
 
 ```bash
-# Run safe PoC
-python3 safe_poc.py -u https://target.com
+# Basic math test
+python3 math_poc.py -u https://target.com -o math_evidence.json
 
-# With proxy
-python3 safe_poc.py -u https://target.com --proxy "http://user:pass@p.webshare.io:80"
-
-# Test specific endpoint
-python3 safe_poc.py -u https://target.com -e /_next/rsc
-```
-
-**What it does:**
-- Sends benign test payload
-- Demonstrates server processes RSC input
-- Captures response for evidence
-- No harmful operations performed
-
----
-
-### Level 3: Controlled Environment Test (Most Convincing)
-
-**Script:** `controlled_test.py` (create this)
-
-Demonstrates RCE capability using callback verification - safest way to prove impact.
-
-```bash
-# Get callback URL first
-# Visit: https://webhook.site
-# Copy your unique URL
-
-# Run controlled test
-python3 controlled_test.py \
+# With callback verification (MOST CONVINCING)
+python3 math_poc.py \
   -u https://target.com \
   --callback https://webhook.site/YOUR-UNIQUE-ID \
-  --proxy "http://user:pass@p.webshare.io:80"
+  -o math_evidence.json
+
+# With proxy
+python3 math_poc.py \
+  -u https://target.com \
+  --callback https://webhook.site/YOUR-UNIQUE-ID \
+  --proxy "http://user:pass@p.webshare.io:80" \
+  -o math_evidence.json
 ```
 
 **What it does:**
-- Generates unique marker
-- Sends payload that would trigger callback (if vulnerable)
-- You verify callback server receives request
-- Proves RCE without accessing server directly
+- Generates random numbers and creates calculation (e.g., "5 + 3")
+- Sends payload that executes the calculation on the server
+- Checks response for calculation result (proves code execution)
+- Optionally sends result to callback URL (double verification)
+- Most convincing proof: Shows actual code execution + callback confirmation
 
 ---
 
-## RECOMMENDED PoC WORKFLOW
+## RECOMMENDED PoC WORKFLOW (Most Convincing Approach)
 
 ### Step 1: Setup Callback Server
 
-**Option 1: Webhook.site (Easiest)**
+**Webhook.site (Easiest - Recommended)**
 ```bash
 # Visit: https://webhook.site
 # Copy your unique URL (e.g., https://webhook.site/abc123)
-```
-
-**Option 2: RequestBin**
-```bash
-# Visit: https://requestbin.com
-# Create endpoint
-```
-
-**Option 3: Your own server (if you have VPS)**
-```bash
-# Start simple HTTP server
-python3 -m http.server 8080
-
-# Expose with ngrok
-ngrok http 8080
-# Use the ngrok URL as callback
+# Keep this page open to see incoming requests
 ```
 
 ### Step 2: Run Validation
@@ -144,44 +107,22 @@ python3 safe_poc_validator.py \
 cat validation_evidence.json
 ```
 
-### Step 3: Safe Impact Demo
+### Step 3: Math Calculation with Callback (MOST CONVINCING)
 
-**Option A: Basic Payload Test**
 ```bash
-# Send benign payload
-python3 safe_poc.py \
-  -u https://vulnerable-target.com \
-  --proxy "http://user:pass@p.webshare.io:80"
-
-# Capture response for evidence
-```
-
-**Option B: Math Calculation Test (Recommended - Proves Code Execution)**
-```bash
-# Demonstrate code execution with harmless math
+# Run math PoC with callback verification
+# This proves code execution in two ways:
+# 1. Calculation result in response
+# 2. Callback request from server
 python3 math_poc.py \
   -u https://vulnerable-target.com \
+  --callback https://webhook.site/YOUR-UNIQUE-ID \
   --proxy "http://user:pass@p.webshare.io:80" \
   -o math_evidence.json
 
-# With callback verification
-python3 math_poc.py \
-  -u https://vulnerable-target.com \
-  --callback https://webhook.site/YOUR-ID \
-  --proxy "http://user:pass@p.webshare.io:80"
-```
-
-### Step 4: Controlled Test with Callback
-
-```bash
-# Test with callback verification
-python3 controlled_test.py \
-  -u https://vulnerable-target.com \
-  --callback https://webhook.site/YOUR-UNIQUE-ID \
-  --proxy "http://user:pass@p.webshare.io:80"
-
 # Check webhook.site for incoming request
 # Screenshot the request as evidence
+# This proves code execution occurred on the server
 ```
 
 ---
@@ -279,17 +220,11 @@ marker = f"security_test_{hashlib.md5(str(time.time()).encode()).hexdigest()}"
 # Run validation only
 python3 safe_poc_validator.py -u https://target.com -o evidence.json
 
-# Safe PoC
-python3 safe_poc.py -u https://target.com
-
-# Math-based PoC (proves code execution)
-python3 math_poc.py -u https://target.com
-
-# Callback test
-python3 controlled_test.py -u https://target.com --callback https://webhook.site/abc123
+# Math-based PoC with callback (MOST CONVINCING - proves code execution)
+python3 math_poc.py -u https://target.com --callback https://webhook.site/YOUR-ID -o math_evidence.json
 
 # With proxy
-python3 controlled_test.py -u https://target.com --callback https://webhook.site/abc123 --proxy "http://user:pass@p.webshare.io:80"
+python3 math_poc.py -u https://target.com --callback https://webhook.site/YOUR-ID --proxy "http://user:pass@p.webshare.io:80" -o math_evidence.json
 ```
 
 ## Automatic Metadata Collection
@@ -321,41 +256,294 @@ This makes it easy for the target to identify your legitimate security research 
 ## Report Template
 
 ```markdown
-# Critical: React2Shell (CVE-2025-55182) Remote Code Execution
+🐞 Vulnerability Report Template
 
-## Summary
+📌 Title
 
-The application uses vulnerable React Server Components (RSC) that are susceptible 
-to CVE-2025-55182, allowing unauthenticated remote code execution.
-
-**CVSS**: 10.0 (Critical)  
-**CWE**: CWE-502 (Deserialization of Untrusted Data)
+Remote Code Execution (RCE) in /_next/rsc – Unauthenticated Server-Side Code Execution via React Server Components
 
 ---
 
-## Vulnerability Details
+📝 Summary
 
-### Affected Component
-- **URL**: https://target.com
-- **Endpoint**: `/_next/rsc`
-- **React Version**: 19.0.0 (vulnerable)
-- **Framework**: Next.js 15.x
+A Remote Code Execution (RCE) vulnerability was identified in the React Server Components (RSC) endpoint `/_next/rsc` which allows unauthenticated attackers to execute arbitrary JavaScript code on the server, resulting in complete system compromise.
 
-### Root Cause
-The application deserializes untrusted RSC "Flight" protocol payloads without 
-proper validation, allowing arbitrary JavaScript execution on the server.
+**CVE:** CVE-2025-55182  
+**CWE:** CWE-502 (Deserialization of Untrusted Data)
+
+The application uses vulnerable React Server Components (versions 19.0.0 - 19.2.0) that improperly deserialize untrusted RSC "Flight" protocol payloads without validation. An attacker can craft a malicious payload that, when deserialized by React, achieves remote code execution on the server without any authentication.
 
 ---
 
-## Proof of Concept
+📍 Target
 
-### Attack Flow Overview
+**Domain / Subdomain:** https://target.com
+
+**Endpoint:** POST /_next/rsc
+
+**Service:** Web Application (Next.js with React Server Components)
+
+**React Version:** 19.0.0 (vulnerable - should be 19.0.1, 19.1.2, or 19.2.1)
+
+**Framework:** Next.js 15.x
+
+---
+
+🧪 Steps to Reproduce
+
+**Step 1: Validate Endpoint Exists**
+
+```bash
+python3 safe_poc_validator.py -u https://target.com -o validation_evidence.json
+```
+
+**Expected Result:**
+- Endpoint `/_next/rsc` responds with HTTP 200
+- Flight protocol markers detected: `$$`, `Symbol(`, `react.element`
+- Confidence: HIGH
+
+**Step 2: Setup Callback Server**
+
+1. Visit https://webhook.site
+2. Copy your unique callback URL (e.g., `https://webhook.site/abc123def456`)
+
+**Step 3: Execute Math Calculation PoC with Callback**
+
+```bash
+python3 math_poc.py \
+  -u https://target.com \
+  --callback https://webhook.site/YOUR-UNIQUE-ID \
+  -o math_evidence.json
+```
+
+**Expected Result:**
+- HTTP 200 response from server
+- Calculation result found in response (e.g., "5 + 3 = 8")
+- Callback URL receives request from server with calculation result
+- Unique marker present in callback request
+
+**Step 4: Verify Callback**
+
+1. Check webhook.site for incoming request
+2. Screenshot the callback request showing:
+   - Server IP address making the request
+   - Calculation result in request body
+   - Unique marker identifier
+
+---
+
+💣 Proof of Concept (PoC)
+
+**Payload Structure:**
+
+The PoC sends a Flight protocol payload that triggers a harmless mathematical calculation:
+
+```json
+{
+  "type": "execution_test",
+  "operation": "math",
+  "expression": "5 + 3",
+  "expected": 8,
+  "marker": "math_test_1234567890",
+  "test_type": "benign_calculation",
+  "timestamp": "2025-12-05T12:34:56.789123",
+  "researcher": "apskis"
+}
+```
+
+**HTTP Request:**
+
+```http
+POST /_next/rsc HTTP/1.1
+Host: target.com
+Content-Type: text/x-component
+Next-Action: test
+X-Bug-Bounty-Handle: apskis
+X-Timestamp: 2025-12-05T12:34:56.789123
+X-Public-IP: 123.45.67.89
+User-Agent: Security-Research-Math-PoC
+
+[Flight Protocol Payload with calculation]
+```
+
+**Evidence Files:**
+- `validation_evidence.json` - Endpoint validation results
+- `math_evidence.json` - Math calculation PoC results with full metadata
+- Screenshot of webhook.site callback request
+
+**Video / Screenshot:** (Attach screenshot of webhook.site showing callback request)
+
+---
+
+🔍 Impact
+
+This vulnerability allows an unauthenticated attacker to execute arbitrary JavaScript code on the application server. It can result in:
+
+- **Complete server compromise** - Full system access
+- **Data exfiltration** - Access to environment variables, API keys, database credentials
+- **Source code theft** - Read application source code
+- **Lateral movement** - Compromise other systems on the network
+- **Persistent backdoor** - Establish permanent access
+- **Denial of Service** - Crash the application
+
+**Severity Justification:**
+- No authentication required
+- Trivial to exploit (single HTTP request)
+- Complete system compromise
+- Affects default configuration
+- Active exploitation in the wild (as of December 2025)
+
+---
+
+🎯 Affected Parameters / Components
+
+**Parameter:** RSC Flight Protocol Payload (deserialized by React)
+
+**Endpoint:** POST /_next/rsc
+
+**Component:** React Server Components deserialization (`react-server-dom-webpack`, `react-server-dom-parcel`, or `react-server-dom-turbopack`)
+
+**Vulnerable Versions:**
+- react-server-dom-webpack: 19.0.0, 19.1.0, 19.1.1, 19.2.0
+- react-server-dom-parcel: 19.0.0, 19.1.0, 19.1.1, 19.2.0
+- react-server-dom-turbopack: 19.0.0, 19.1.0, 19.1.1, 19.2.0
+
+**Fixed Versions:** 19.0.1, 19.1.2, 19.2.1
+
+---
+
+🔐 Authentication / Authorization Required?
+
+❌ **No authentication required** - The vulnerability is exploitable by unauthenticated attackers
+
+✅ **Affects server-side** - Code execution occurs on the application server
+
+---
+
+🚦 Severity (CVSS Recommendation)
+
+**CVSS Vector:** CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H
+
+**Score: 10.0 – Critical**
+
+**Breakdown:**
+- **Attack Vector (AV):** Network (N) - Exploitable over network
+- **Attack Complexity (AC):** Low (L) - No special conditions required
+- **Privileges Required (PR):** None (N) - No authentication needed
+- **User Interaction (UI):** None (N) - No user interaction required
+- **Scope (S):** Changed (C) - Impacts other systems
+- **Confidentiality (C):** High (H) - Complete data access
+- **Integrity (I):** High (H) - Complete system control
+- **Availability (A):** High (H) - Can cause DoS
+
+---
+
+🔧 Suggested Fix
+
+**Immediate Action Required:**
+
+Upgrade React Server Components packages to patched versions:
+
+```bash
+# For Next.js
+npm install next@15.0.5   # or 15.1.9, 15.2.6, 15.3.6, 15.4.8, 15.5.7, 16.0.7
+
+# For React directly
+npm install react@latest react-dom@latest react-server-dom-webpack@latest
+```
+
+**Specific Fixed Versions:**
+- `react-server-dom-webpack@19.0.1` or `19.1.2` or `19.2.1`
+- `react-server-dom-parcel@19.0.1` or `19.1.2` or `19.2.1`
+- `react-server-dom-turbopack@19.0.1` or `19.1.2` or `19.2.1`
+
+**Root Cause Fix:**
+The patched versions add input validation to the Flight protocol deserialization process, preventing untrusted payloads from executing arbitrary code.
+
+**Verification After Patching:**
+
+```bash
+python3 safe_poc_validator.py -u https://target.com
+# Should return: No vulnerable endpoints detected
+```
+
+---
+
+🛡️ Mitigation / Workaround
+
+**Until the issue is patched:**
+
+1. **WAF Rules** - Deploy React2Shell detection rules:
+   - Cloudflare (has rules as of Dec 2025)
+   - AWS WAF (has rules as of Dec 2025)
+   - Google Cloud Armor (has rules as of Dec 2025)
+
+2. **Network Controls** - Restrict access to `/_next/rsc` endpoint:
+   - Block at firewall level if possible
+   - Rate limit requests to RSC endpoints
+
+3. **Monitoring** - Monitor for suspicious requests:
+   - Watch for `Content-Type: text/x-component` requests
+   - Alert on requests with Flight protocol markers
+
+**Note:** These are temporary mitigations. Upgrade immediately.
+
+---
+
+📚 References
+
+- [React Security Advisory](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components)
+- [CVE-2025-55182](https://www.cve.org/CVERecord?id=CVE-2025-55182)
+- [SecurityWeek: React2Shell Exploitation](https://www.securityweek.com/react2shell-in-the-wild-exploitation-expected-for-critical-react-vulnerability/)
+- [OWASP: Deserialization of Untrusted Data](https://owasp.org/www-community/vulnerabilities/Deserialization_of_untrusted_data)
+
+---
+
+🙋‍♂️ Notes (Optional)
+
+**Verification Information for Target Logs:**
+
+To help verify this report in your server logs, all requests include:
+- **Bug Bounty Handle:** `apskis` (in header `X-Bug-Bounty-Handle`)
+- **Timestamps:** ISO format in header `X-Timestamp`
+- **IP Addresses:** Public IP in header `X-Public-IP`
+- **Unique Markers:** Calculation markers in payload
+
+**Search your logs for:**
+```bash
+grep "X-Bug-Bounty-Handle: apskis" /var/log/nginx/access.log
+grep "apskis" /var/log/apache2/access.log
+```
+
+**Testing Methodology:**
+- Only harmless mathematical calculations were performed
+- No data was exfiltrated
+- No system modifications were made
+- All testing was done in accordance with bug bounty program rules
+
+**Timeline:**
+- Vulnerability discovered: [Date]
+- Report submitted: [Date]
+- Expected fix: Immediate upgrade to patched versions
+```
+
+---
+
+## Visual Flowcharts
+
+The following flowcharts illustrate the attack flow and how each PoC script fits into the testing process.
+
+### Flowchart 1: High-Level Attack Flow
+
+**What it shows:** The overall attack flow from discovery to code execution.
+
+**How it relates to PoC scripts:**
+- **Discovery:** Done manually or with scanning tools
+- **Validation:** `safe_poc_validator.py` performs this step
+- **Exploitation:** `math_poc.py` with `--callback` demonstrates this
+- **Verification:** Script checks response for calculation result AND callback confirms execution
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│              React2Shell (CVE-2025-55182) PoC Flow            │
-└──────────────────────────────────────────────────────────────┘
-
 [Attacker]                    [Vulnerable Server]
     │                                │
     │ 1. Discover RSC Endpoint      │
@@ -389,201 +577,75 @@ proper validation, allowing arbitrary JavaScript execution on the server.
     │    on server                   │
 ```
 
-### Detailed PoC Steps
+### Flowchart 2: PoC Script Execution Flow
 
-### Step 1: Endpoint Validation
+**What it shows:** The step-by-step process of running PoC scripts.
 
-I confirmed the presence of vulnerable RSC endpoints:
-
-```bash
-python3 safe_poc_validator.py -u https://target.com
-```
-
-**Results:**
-- Endpoint `/_next/rsc` responds with HTTP 200
-- Flight protocol markers detected: `$$`, `Symbol(`, `react.element`
-- Confidence: HIGH
-
-**Verification Details (for target logs):**
-- **Timestamp**: 2025-12-05T12:34:56.789123
-- **Public IP**: 123.45.67.89
-- **Bug Bounty Handle**: apskis (in header `X-Bug-Bounty-Handle`)
-- **Request Headers**: All requests include `X-Bug-Bounty-Handle: apskis` and `X-Timestamp` headers
-
-**Evidence**: See `validation_evidence.json` (includes full metadata)
-
----
-
-### Step 2: Safe Impact Demonstration
-
-I sent a benign test payload to demonstrate the server processes untrusted input:
-
-```bash
-python3 safe_poc.py -u https://target.com
-```
-
-**Response:**
-- Status: 200 OK
-- The server processed the payload
-- RSC protocol indicators present in response
-
-**Verification Details (for target logs):**
-- **Timestamp**: 2025-12-05T12:34:56.789123
-- **Public IP**: 123.45.67.89
-- **Bug Bounty Handle**: apskis (in header `X-Bug-Bounty-Handle`)
-- **Look for**: Requests with header `X-Bug-Bounty-Handle: apskis` at the above timestamp
-
-**Evidence**: See screenshot `poc_response.png` and `safe_poc_evidence.json`
-
----
-
-### Step 3: Callback Verification (Optional)
-
-To demonstrate RCE capability without executing harmful code, I used a callback test:
-
-```bash
-python3 controlled_test.py \
-  -u https://target.com \
-  --callback https://webhook.site/abc123
-```
-
-**Result**: 
-The server successfully made an outbound request to my callback URL, 
-proving arbitrary code execution capability.
-
-**Verification Details (for target logs):**
-- **Timestamp**: 2025-12-05T12:34:56.789123
-- **Public IP**: 123.45.67.89
-- **Bug Bounty Handle**: apskis (in header `X-Bug-Bounty-Handle`)
-- **Unique Marker**: `security_test_a1b2c3d4`
-- **Callback URL**: https://webhook.site/abc123
-
-**Evidence**: See screenshot `callback_proof.png` showing incoming request 
-with unique marker: `security_test_a1b2c3d4`
-
----
-
-### PoC Execution Flow Diagram
+**How it relates to PoC scripts:**
+- **Step 1:** `safe_poc_validator.py` - Validates endpoint exists and checks for Flight protocol markers
+- **Step 2:** `math_poc.py` with `--callback` - Proves code execution via calculation + callback
+- **Step 3:** All scripts save JSON evidence automatically
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│         Step-by-Step PoC Execution Flow                     │
-└─────────────────────────────────────────────────────────────┘
-
-STEP 1: Discovery Phase
-┌──────────────┐
-│  Researcher  │
-│   (apskis)   │
-└──────┬───────┘
+STEP 1: Validation
        │
-       │ 1.1 Scan for React/Next.js
-       │    subfinder → httpx -tech-detect
-       ▼
-┌──────────────────┐
-│  Target Discovery │
-│  - React 19.x     │
-│  - Next.js 15.x   │
-│  - RSC enabled    │
-└──────┬───────────┘
-       │
-       │ 1.2 Identify RSC endpoints
-       │    /_next/rsc
-       │    /api/__nextjs_action
+       │ python3 safe_poc_validator.py
        ▼
 ┌──────────────────┐
 │ Endpoint Found   │
-│ Status: 200 OK   │
+│ Flight markers   │
+│ detected         │
 └──────┬───────────┘
        │
        ▼
 
-STEP 2: Validation Phase
+STEP 2: Code Execution Proof
        │
-       │ 2.1 Send safe validation request
-       │    python3 safe_poc_validator.py
-       ▼
-┌──────────────────────────┐
-│  Safe Validation Test    │
-│  Headers:                │
-│  - X-Bug-Bounty-Handle:  │
-│    apskis                │
-│  - X-Timestamp: ISO      │
-│  - X-Public-IP: [IP]     │
-└──────┬───────────────────┘
-       │
-       │ 2.2 Check for Flight protocol
-       │    markers: $$, Symbol(, etc.
+       │ python3 math_poc.py --callback [URL]
+       │ (Math calculation + callback verification)
        ▼
 ┌──────────────────┐
-│ Vulnerability    │
+│ Code Execution   │
 │ CONFIRMED        │
-│ Confidence: HIGH │
+│ (Math + Callback) │
 └──────┬───────────┘
        │
        ▼
 
-STEP 3: Impact Demonstration
+STEP 3: Evidence
        │
-       │ 3.1 Option A: Math Calculation
-       │    python3 math_poc.py
-       │    (Proves code execution)
-       │
-       │ 3.2 Option B: Callback Test
-       │    python3 controlled_test.py
-       │    --callback webhook.site
-       ▼
-┌──────────────────────────┐
-│  Code Execution Proof    │
-│                          │
-│  ✓ Calculation result   │
-│    in response OR        │
-│  ✓ Callback received    │
-│    with unique marker    │
-└──────┬───────────────────┘
-       │
-       ▼
-
-STEP 4: Evidence Collection
-       │
-       │ 4.1 Capture all evidence
-       │    - JSON output files
-       │    - Screenshots
-       │    - Network logs
-       │    - Timestamps/IPs
+       │ JSON files saved
+       │ Screenshot of callback
        ▼
 ┌──────────────────┐
-│  Evidence Ready  │
-│  for Report      │
+│ Report Ready     │
 └──────────────────┘
 ```
 
-### Request/Response Flow
+### Flowchart 3: HTTP Request/Response Flow
+
+**What it shows:** The technical details of the HTTP request and server processing.
+
+**How it relates to PoC scripts:**
+- All PoC scripts send requests matching this format
+- Headers shown (including `X-Bug-Bounty-Handle: apskis`) are added automatically
+- Server processing shows where the vulnerability occurs
+- Response analysis is what the scripts check for
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│              HTTP Request/Response Flow                      │
-└─────────────────────────────────────────────────────────────┘
-
-CLIENT REQUEST:
+CLIENT REQUEST (from PoC scripts):
 POST /_next/rsc HTTP/1.1
 Host: target.com
 Content-Type: text/x-component
-Next-Action: test
 X-Bug-Bounty-Handle: apskis
-X-Timestamp: 2025-12-05T12:34:56.789123
-X-Public-IP: 123.45.67.89
-User-Agent: Security-Research-PoC
+X-Timestamp: [ISO timestamp]
+X-Public-IP: [your IP]
 
 Body: [RSC Flight Protocol Payload]
-      {
-        "type": "execution_test",
-        "marker": "security_test_abc123",
-        "researcher": "apskis"
-      }
       │
       ▼
 ┌─────────────────────────────────────┐
-│  SERVER PROCESSING (VULNERABLE)     │
+│  SERVER PROCESSING (VULNERABLE)      │
 │                                     │
 │  1. Receives HTTP request           │
 │  2. Routes to RSC handler           │
@@ -596,23 +658,86 @@ Body: [RSC Flight Protocol Payload]
                ▼
 SERVER RESPONSE:
 HTTP/1.1 200 OK
-Content-Type: text/x-component
-X-Powered-By: Next.js
-
 Body: [Flight Protocol Response]
       $$...react.element...
-      [May contain execution result]
       │
       ▼
 ┌─────────────────────────────────────┐
-│  CLIENT RECEIVES RESPONSE           │
+│  PoC Script Analyzes Response       │
 │                                     │
-│  ✓ Status: 200 OK                   │
-│  ✓ Flight markers present           │
-│  ✓ Execution indicators found       │
-│                                     │
-│  VULNERABILITY CONFIRMED            │
+│  ✓ Checks for Flight markers        │
+│  ✓ Looks for execution indicators   │
+│  ✓ Saves evidence to JSON          │
 └─────────────────────────────────────┘
+```
+
+### Flowchart 4: Vulnerability Root Cause
+
+**What it shows:** Why the vulnerability exists and how it works.
+
+**How it relates to PoC scripts:**
+- Shows the vulnerable code path that PoC scripts exploit
+- Explains why `safe_poc_validator.py` can detect it
+- Shows why `math_poc.py` with callback can prove execution
+
+```
+Client Request
+    │
+    │ HTTP POST /_next/rsc
+    │ [PoC script sends this]
+    ▼
+React Server Function Endpoint
+    │
+    │ Receives HTTP request
+    │ [safe_poc_validator.py tests this]
+    ▼
+react-server-dom Deserialization
+    │
+    │ ⚠️ VULNERABILITY: No input validation
+    │ ⚠️ Deserializes untrusted payload
+    │ ⚠️ Executes arbitrary JavaScript
+    │ [math_poc.py with --callback proves this]
+    ▼
+Remote Code Execution
+    │
+    │ [Scripts verify execution occurred]
+    ▼
+System Compromise
+```
+
+### Flowchart 5: Secure Implementation (After Patching)
+
+**What it shows:** How the system works after applying the fix.
+
+**How it relates to PoC scripts:**
+- After patching, `safe_poc_validator.py` should return "not vulnerable"
+- Shows why validation now prevents exploitation
+- Demonstrates the fix works correctly
+
+```
+Client Request
+    │
+    │ HTTP POST /_next/rsc
+    │ [PoC script sends this]
+    ▼
+React Server Function Endpoint
+    │
+    │ Receives HTTP request
+    │ Validates input ✓
+    ▼
+react-server-dom Deserialization (PATCHED)
+    │
+    │ ✓ Input validation enabled
+    │ ✓ Safe deserialization
+    │ ✓ No code execution
+    ▼
+Safe Function Execution
+    │
+    │ Only legitimate React functions execute
+    ▼
+Secure Response
+    │
+    │ [safe_poc_validator.py confirms: NOT VULNERABLE]
 ```
 
 ---
@@ -716,253 +841,47 @@ Expected: HTTP 200 or 400 (not 404)
 
 ## Recommended Remediation
 
-**CRITICAL: Immediate action required** - This vulnerability (CVE-2025-55182) is rated CVSS 10.0 and is being actively exploited in the wild. Upgrade immediately.
+**CRITICAL:** CVE-2025-55182 is rated CVSS 10.0 and actively exploited. Upgrade immediately.
 
 **References:**
 - [React Security Advisory](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components)
 - [CVE-2025-55182](https://www.cve.org/CVERecord?id=CVE-2025-55182)
-- [SecurityWeek: React2Shell Exploitation Expected](https://www.securityweek.com/react2shell-in-the-wild-exploitation-expected-for-critical-react-vulnerability/)
+- [SecurityWeek: React2Shell Exploitation](https://www.securityweek.com/react2shell-in-the-wild-exploitation-expected-for-critical-react-vulnerability/)
 
 ### Affected Versions
 
-The vulnerability is present in versions **19.0.0, 19.1.0, 19.1.1, and 19.2.0** of:
-- `react-server-dom-webpack`
-- `react-server-dom-parcel`
-- `react-server-dom-turbopack`
+**Vulnerable:** 19.0.0, 19.1.0, 19.1.1, 19.2.0  
+**Fixed:** 19.0.1, 19.1.2, 19.2.1
 
-**Fixed versions:** 19.0.1, 19.1.2, and 19.2.1
+Affects: `react-server-dom-webpack`, `react-server-dom-parcel`, `react-server-dom-turbopack`
 
-### Upgrade Instructions by Framework
+### Upgrade Instructions
 
-#### Next.js (Most Common)
-
-Upgrade to the latest patched version in your release line:
-
+**Next.js:**
 ```bash
-# For Next.js 15.0.x
-npm install next@15.0.5
-
-# For Next.js 15.1.x
-npm install next@15.1.9
-
-# For Next.js 15.2.x
-npm install next@15.2.6
-
-# For Next.js 15.3.x
-npm install next@15.3.6
-
-# For Next.js 15.4.x
-npm install next@15.4.8
-
-# For Next.js 15.5.x
-npm install next@15.5.7
-
-# For Next.js 16.0.x
-npm install next@16.0.7
+npm install next@15.0.5   # 15.0.x
+npm install next@15.1.9   # 15.1.x
+npm install next@15.2.6   # 15.2.x
+npm install next@15.3.6   # 15.3.x
+npm install next@15.4.8   # 15.4.x
+npm install next@15.5.7   # 15.5.x
+npm install next@16.0.7   # 16.0.x
 ```
 
-**Important:** If you are on Next.js 14.3.0-canary.77 or later canary, downgrade to stable:
-```bash
-npm install next@14
-```
-
-#### React (Direct Upgrade)
-
-If using React directly without a framework:
-
+**React (direct):**
 ```bash
 npm install react@latest react-dom@latest react-server-dom-webpack@latest
 ```
 
-Or specify fixed versions:
+**Other frameworks:** See [React Security Advisory](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components) for complete upgrade instructions.
+
+### Verification
+
+After patching:
 ```bash
-npm install react@19.2.1 react-dom@19.2.1 react-server-dom-webpack@19.2.1
-```
-
-#### React Router
-
-If using React Router's RSC APIs:
-
-```bash
-npm install react@latest react-dom@latest react-server-dom-parcel@latest react-server-dom-webpack@latest @vitejs/plugin-rsc@latest
-```
-
-#### Other Frameworks
-
-**Waku:**
-```bash
-npm install react@latest react-dom@latest react-server-dom-webpack@latest waku@latest
-```
-
-**@vitejs/plugin-rsc:**
-```bash
-npm install react@latest react-dom@latest @vitejs/plugin-rsc@latest
-```
-
-**react-server-dom-parcel:**
-```bash
-npm install react@latest react-dom@latest react-server-dom-parcel@latest
-```
-
-**react-server-dom-turbopack:**
-```bash
-npm install react@latest react-dom@latest react-server-dom-turbopack@latest
-```
-
-### Temporary Mitigations (Not Recommended Long-Term)
-
-Some hosting providers have applied temporary mitigations, but **you should not depend on these**. Upgrade immediately.
-
-**WAF Rules Available:**
-- Cloudflare (has React2Shell rules as of Dec 2025)
-- AWS WAF (has React2Shell rules as of Dec 2025)
-- Google Cloud Armor (has React2Shell rules as of Dec 2025)
-
-### Verification After Patching
-
-After upgrading, verify the fix:
-
-```bash
-# Test with validation script
 python3 safe_poc_validator.py -u https://target.com
-
 # Should return: No vulnerable endpoints detected
 ```
-
-**Check package versions:**
-```bash
-npm list react react-dom react-server-dom-webpack
-# Should show: 19.0.1, 19.1.2, or 19.2.1 (or later)
-```
-
-### Attack Flow Visualization
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    React2Shell Attack Flow                       │
-└─────────────────────────────────────────────────────────────────┘
-
-1. ATTACKER PREPARATION
-   ┌─────────────┐
-   │  Attacker   │
-   │  (Remote)   │
-   └──────┬──────┘
-          │
-          │ Crafts malicious RSC payload
-          │ (Flight protocol exploit)
-          ▼
-   ┌─────────────────────┐
-   │ Malicious Payload   │
-   │ - RSC deserialization│
-   │ - Code injection    │
-   └──────────┬──────────┘
-              │
-              │ HTTP POST to /_next/rsc
-              │ Content-Type: text/x-component
-              ▼
-
-2. VULNERABLE SERVER
-   ┌─────────────────────────────────────┐
-   │  React Server Components Endpoint   │
-   │  /_next/rsc                         │
-   │                                     │
-   │  React 19.0.0 - 19.2.0 (VULNERABLE)│
-   └──────────────┬──────────────────────┘
-                  │
-                  │ Deserializes payload
-                  │ WITHOUT validation
-                  ▼
-   ┌──────────────────────────────┐
-   │  react-server-dom-webpack     │
-   │  Deserialization Process      │
-   │  ⚠️ VULNERABLE CODE PATH      │
-   └──────────────┬───────────────┘
-                  │
-                  │ Executes malicious code
-                  ▼
-
-3. CODE EXECUTION
-   ┌─────────────────────────────┐
-   │  Server-Side Code Execution │
-   │                             │
-   │  ✓ Arbitrary commands       │
-   │  ✓ Data exfiltration        │
-   │  ✓ System compromise        │
-   └─────────────────────────────┘
-```
-
-### Vulnerability Root Cause
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│              Vulnerability Root Cause Flow                  │
-└─────────────────────────────────────────────────────────────┘
-
-Client Request
-    │
-    │ HTTP POST /_next/rsc
-    │ Content-Type: text/x-component
-    │ Body: [Malicious RSC Flight Protocol Payload]
-    ▼
-React Server Function Endpoint
-    │
-    │ Receives HTTP request
-    │ Translates to function call
-    ▼
-react-server-dom Deserialization
-    │
-    │ ⚠️ VULNERABILITY: No input validation
-    │ ⚠️ Deserializes untrusted payload
-    │ ⚠️ Executes arbitrary JavaScript
-    ▼
-Remote Code Execution
-    │
-    │ Attacker gains full server control
-    ▼
-System Compromise
-```
-
-### Prevention Flow (After Patching)
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│              Secure Implementation Flow                      │
-└─────────────────────────────────────────────────────────────┘
-
-Client Request
-    │
-    │ HTTP POST /_next/rsc
-    │ Content-Type: text/x-component
-    │ Body: [RSC Flight Protocol Payload]
-    ▼
-React Server Function Endpoint
-    │
-    │ Receives HTTP request
-    │ Validates input ✓
-    ▼
-react-server-dom Deserialization (PATCHED)
-    │
-    │ ✓ Input validation enabled
-    │ ✓ Safe deserialization
-    │ ✓ No code execution
-    ▼
-Safe Function Execution
-    │
-    │ Only legitimate React functions execute
-    ▼
-Secure Response
-```
-
-### Timeline Reference
-
-- **November 29, 2025**: Vulnerability reported by Lachlan Davidson
-- **November 30, 2025**: Confirmed by Meta security researchers
-- **December 1, 2025**: Fix created and validated
-- **December 3, 2025**: Fix published to npm, CVE-2025-55182 disclosed
-- **December 3, 2025**: Active exploitation begins (Chinese APT groups)
-- **December 5, 2025**: WAF rules deployed by major providers
-
-**Current Status:** Active exploitation ongoing - upgrade immediately.
 
 ---
 
@@ -986,11 +905,10 @@ Secure Response
 ## Attachments
 
 1. `validation_evidence.json` - Endpoint validation results
-2. `poc_response.png` - Screenshot of PoC response
-3. `callback_proof.png` - Screenshot of callback verification
+2. `math_evidence.json` - Math calculation PoC results (includes all metadata)
+3. `callback_proof.png` - Screenshot of webhook.site showing callback request
 4. `safe_poc_validator.py` - Validation script
-5. `safe_poc.py` - Safe PoC script
-6. `controlled_test.py` - Callback test script
+5. `math_poc.py` - Math calculation PoC script (with callback support)
 
 ---
 
