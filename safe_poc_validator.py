@@ -8,7 +8,11 @@ import requests
 import json
 import argparse
 import time
-import hashlib
+import secrets
+import urllib3
+
+# Suppress SSL warnings when verification is disabled
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 def check_waf_protection(url):
     """Check if target has WAF protection"""
@@ -36,7 +40,7 @@ def check_waf_protection(url):
             'protected': waf_detected,
             'type': waf_type
         }
-    except:
+    except requests.RequestException:
         return {'protected': False, 'type': 'Unknown'}
 
 def safe_validation(target_url, callback_url=None, proxy=None):
@@ -147,8 +151,8 @@ def safe_validation(target_url, callback_url=None, proxy=None):
         print(f"\n[*] Step 3: Callback verification test...")
         print(f"    Callback URL: {callback_url}")
         
-        # Generate unique marker
-        marker = hashlib.md5(str(time.time()).encode()).hexdigest()[:8]
+        # Generate unique marker (using cryptographically secure random)
+        marker = secrets.token_hex(4)
         print(f"    Unique marker: {marker}")
         
         # This would be where actual exploitation happens

@@ -54,7 +54,8 @@ def download_webshare_proxies(api_key, output_file='proxies.txt'):
 def save_rotating_proxy_config(domain, port, username, password, output_file='proxy_config.txt'):
     """Save rotating proxy endpoint configuration (easier option)"""
     proxy_url = f"http://{username}:{password}@{domain}:{port}"
-    
+    masked_url = f"http://****:****@{domain}:{port}"
+
     with open(output_file, 'w') as f:
         f.write("# Webshare.io Rotating Proxy Configuration\n")
         f.write(f"# Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -66,11 +67,12 @@ def save_rotating_proxy_config(domain, port, username, password, output_file='pr
         f.write(f"PORT={port}\n")
         f.write(f"USERNAME={username}\n")
         f.write(f"PASSWORD={password}\n")
-    
+
     print(f"[+] Rotating proxy config saved to {output_file}")
-    print(f"\nProxy URL: {proxy_url}")
+    print(f"\nProxy URL: {masked_url}")
+    print(f"(Full credentials saved to {output_file})")
     print(f"\nUsage example:")
-    print(f'  python3 react_scanner_proxy.py -f targets.txt --proxy-url "{proxy_url}"')
+    print(f'  python3 react_scanner_proxy.py -f targets.txt --proxy-url "$(head -5 {output_file} | tail -1)"')
 
 def main():
     parser = argparse.ArgumentParser(

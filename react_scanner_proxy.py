@@ -15,8 +15,30 @@ from urllib.parse import urljoin, urlparse
 import warnings
 import time
 import random
+import threading
 from collections import deque
-warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+
+# Only suppress specific SSL warnings when explicitly requested
+# warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+
+
+def mask_credentials(url):
+    """Mask credentials in proxy URL for safe logging"""
+    if not url:
+        return url
+    try:
+        # Parse URL to find credentials
+        if '@' in url:
+            # Format: http://user:pass@host:port
+            protocol_end = url.find('://') + 3 if '://' in url else 0
+            at_pos = url.find('@')
+            if at_pos > protocol_end:
+                masked = url[:protocol_end] + '****:****' + url[at_pos:]
+                return masked
+        return url
+    except Exception:
+        return url[:30] + '...' if len(url) > 30 else url
+
 
 # Expanded User-Agent list for rotation
 USER_AGENTS = [
@@ -46,7 +68,7 @@ class ProxyManager:
         # Support for Webshare.io rotating proxy endpoint (easier option)
         if proxy_url:
             self.rotating_proxy = proxy_url
-            print(f"[+] Using rotating proxy endpoint: {proxy_url[:50]}...")
+            print(f"[+] Using rotating proxy endpoint: {mask_credentials(proxy_url)}")
             return
         
         # Load proxies from file or list (backward compatibility)
@@ -149,13 +171,13 @@ class ProxyManager:
                 try:
                     if future.result():
                         alive_proxies.append(proxy)
-                        print(f"  [✓] {proxy[:50]}... - OK")
+                        print(f"  [OK] {mask_credentials(proxy)} - OK")
                     else:
                         self.dead_proxies.add(proxy)
-                        print(f"  [✗] {proxy[:50]}... - DEAD")
+                        print(f"  [X] {mask_credentials(proxy)} - DEAD")
                 except Exception as e:
                     self.dead_proxies.add(proxy)
-                    print(f"  [✗] {proxy[:50]}... - ERROR: {str(e)}")
+                    print(f"  [X] {mask_credentials(proxy)} - ERROR: {type(e).__name__}")
         
         self.proxies = alive_proxies
         self.proxy_queue = deque(alive_proxies)
@@ -205,20 +227,33 @@ class ProxyManager:
                 self.proxy_queue.remove(proxy_url)
             except ValueError:
                 pass
-            
-            print(f"[!] Marked proxy as dead: {proxy_url[:50]}...")
+
+            print(f"[!] Marked proxy as dead: {mask_credentials(proxy_url)}")
 
 
 class ReactScanner:
-    def __init__(self, timeout=10, threads=5, verbose=False, delay=1, 
-                 random_delay=True, proxy_manager=None):
+    def __init__(self, timeout=10, threads=5, verbose=False, delay=1,
+                 random_delay=True, proxy_manager=None, verify_ssl=False):
         self.timeout = timeout
         self.threads = threads
         self.verbose = verbose
         self.delay = delay
         self.random_delay = random_delay
         self.proxy_manager = proxy_manager
-        self.request_count = 0
+        self.verify_ssl = verify_ssl
+        self._request_count = 0
+        self._request_count_lock = threading.Lock()
+
+    @property
+    def request_count(self):
+        """Thread-safe request count getter"""
+        with self._request_count_lock:
+            return self._request_count
+
+    def _increment_request_count(self):
+        """Thread-safe request count increment"""
+        with self._request_count_lock:
+            self._request_count += 1
         
     def get_random_user_agent(self):
         """Get random user agent"""
@@ -262,17 +297,21 @@ class ReactScanner:
         if proxies:
             kwargs['proxies'] = proxies
         
-        # Set verify=False for SSL
-        kwargs['verify'] = False
-        
+        # Set SSL verification (defaults to False for scanning, but configurable)
+        kwargs['verify'] = self.verify_ssl
+        if not self.verify_ssl:
+            # Suppress SSL warnings only when verification is disabled
+            import urllib3
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
         # Set timeout
         kwargs.setdefault('timeout', self.timeout)
-        
+
         # Make request with retry logic
         max_retries = 3
         for attempt in range(max_retries):
             try:
-                self.request_count += 1
+                self._increment_request_count()
                 
                 if method.upper() == 'GET':
                     response = requests.get(url, **kwargs)
@@ -752,7 +791,11 @@ Examples:
                        help='Base delay between requests (default: 1.0)')
     parser.add_argument('--no-random-delay', action='store_true',
                        help='Disable random delay variation')
-    
+
+    # Security options
+    parser.add_argument('--verify-ssl', action='store_true',
+                       help='Enable SSL certificate verification (more secure, may cause connection issues)')
+
     parser.add_argument('-v', '--verbose', action='store_true',
                        help='Verbose output')
     
@@ -803,7 +846,8 @@ Examples:
         verbose=args.verbose,
         delay=args.delay,
         random_delay=not args.no_random_delay,
-        proxy_manager=proxy_manager
+        proxy_manager=proxy_manager,
+        verify_ssl=args.verify_ssl
     )
     
     # Scan targets
@@ -823,7 +867,10 @@ Examples:
     print(f"Total Targets Scanned: {len(results)}")
     print(f"Total Requests Made: {scanner.request_count}")
     print(f"Scan Duration: {duration:.1f} seconds")
-    print(f"Average: {duration/len(results):.2f}s per target")
+    if results:
+        print(f"Average: {duration/len(results):.2f}s per target")
+    else:
+        print("Average: N/A (no targets scanned)")
     print(f"\nPotentially Vulnerable: {len(vulnerable)}")
     print(f"  🔴 High Confidence: {len(high_confidence)}")
     print(f"  🟡 Medium Confidence: {len([r for r in vulnerable if r.get('confidence') == 'medium'])}")
@@ -834,7 +881,7 @@ Examples:
         print(f"\nProxy Stats:")
         if proxy_manager.rotating_proxy:
             print(f"  - Type: Rotating endpoint")
-            print(f"  - Endpoint: {proxy_manager.rotating_proxy[:60]}...")
+            print(f"  - Endpoint: {mask_credentials(proxy_manager.rotating_proxy)}")
         else:
             print(f"  - Active Proxies: {len(proxy_manager.proxies)}")
             print(f"  - Dead Proxies: {len(proxy_manager.dead_proxies)}")

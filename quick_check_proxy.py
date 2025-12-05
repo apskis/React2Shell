@@ -10,9 +10,11 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urljoin
 import random
-import warnings
 import time
-warnings.filterwarnings('ignore')
+import urllib3
+
+# Suppress only InsecureRequestWarning when needed
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 USER_AGENTS = [
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0',
@@ -68,16 +70,16 @@ def check_waf(url, proxies, headers):
     try:
         response = requests.get(url, timeout=5, verify=False, headers=headers, proxies=proxies)
         h = response.headers
-        
+
         if 'cloudflare' in h.get('Server', '').lower():
             return 'Cloudflare'
         elif 'x-amz-cf-id' in h:
             return 'AWS'
         elif any('goog' in str(k).lower() for k in h.keys()):
             return 'Google'
-        
+
         return None
-    except:
+    except requests.RequestException:
         return None
 
 def check_single_target(url, proxy_url=None, proxy_list=None, timeout=8):
@@ -135,9 +137,9 @@ def check_single_target(url, proxy_url=None, proxy_list=None, timeout=8):
                 
                 # Check for Flight protocol markers
                 if any(marker in js_resp.text for marker in ['$$', 'Symbol(react']):
-                    return f"🟡 SUSPICIOUS: {url}{waf_note} - Flight protocol found"
-                
-            except:
+                    return f"[?] SUSPICIOUS: {url}{waf_note} - Flight protocol found"
+
+            except requests.RequestException:
                 continue
         
         return f"✓ {url}{waf_note} - No obvious vulnerabilities"

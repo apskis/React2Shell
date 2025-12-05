@@ -6,6 +6,7 @@ Includes threat context and WAF information
 
 import json
 import argparse
+import os
 from datetime import datetime
 
 def load_results(filename):
@@ -292,9 +293,8 @@ def main():
     
     # Filter only vulnerable
     results = [r for r in results if r.get('vulnerable')]
-    
+
     # Create output directory
-    import os
     os.makedirs(args.output_dir, exist_ok=True)
     
     # Generate reports
