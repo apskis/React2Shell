@@ -17,13 +17,42 @@ Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
 ## Prerequisites
 
-| Tool | Required | Check Command |
-|------|----------|---------------|
-| Python 3.8+ | Yes | `python3 --version` |
-| pip3 | Yes | `pip3 --version` |
-| Bash | Yes (for fast_scan.sh) | `bash --version` |
+### System Tools
 
-**Python Packages (installed via requirements.txt):**
+| Tool | Required | Install | Check |
+|------|----------|---------|-------|
+| Python 3.8+ | Yes | [python.org](https://python.org) | `python3 --version` |
+| pip3 | Yes | Included with Python | `pip3 --version` |
+| Bash | Yes | Pre-installed (Linux/Mac) | `bash --version` |
+| subfinder | Yes | `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` | `subfinder -version` |
+| httpx | Yes | `go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest` | `httpx -version` |
+| jq | Yes | `apt install jq` / `brew install jq` | `jq --version` |
+
+### Quick Install (Linux/Mac)
+
+```bash
+# Install Go tools (requires Go 1.21+)
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+
+# Install jq
+# Ubuntu/Debian
+sudo apt install jq
+
+# macOS
+brew install jq
+
+# Windows (via chocolatey)
+choco install jq
+```
+
+### Python Packages
+
+```bash
+pip3 install -r requirements.txt
+```
+
+Installs:
 - `requests>=2.31.0` - HTTP library
 - `urllib3>=2.0.0` - HTTP client
 
