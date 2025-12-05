@@ -741,9 +741,13 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.1 - UPDATED Dec 5, 2025',
+        description='React2Shell Scanner v2.2 - UPDATED Dec 5, 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.2:
+  - Added --proxy option for simpler proxy setup
+  - Enhanced Playbook.md with tech-detect workflows
+  - Merged quick_start_guide.md content
 UPDATES in v2.1:
   - WAF detection (Cloudflare, AWS, Google Cloud)
   - Flight protocol verification
@@ -773,6 +777,8 @@ Examples:
                        help='Output format (default: json)')
     
     # Proxy settings
+    parser.add_argument('--proxy',
+                       help='Single proxy URL (e.g., http://user:pass@p.webshare.io:80) - SIMPLEST OPTION')
     parser.add_argument('--proxy-url',
                        help='Single rotating proxy endpoint (e.g., http://user:pass@p.webshare.io:80) - RECOMMENDED')
     parser.add_argument('--proxy-file',
@@ -804,7 +810,7 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.1 - UPDATED Dec 5, 2025        ║
+║       React2Shell Scanner v2.2 - UPDATED Dec 5, 2025        ║
 ║     WAF Detection • Flight Protocol • Active Exploitation    ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
@@ -815,7 +821,14 @@ Examples:
     
     # Initialize proxy manager
     proxy_manager = None
-    if args.proxy_url:
+    if args.proxy:
+        # Single rotating proxy - simplest option
+        proxy_manager = ProxyManager(
+            proxy_url=args.proxy,
+            check_health=False  # No health check needed for rotating endpoint
+        )
+        print(f"[+] Using rotating proxy: {mask_credentials(args.proxy)}")
+    elif args.proxy_url:
         # Use rotating proxy endpoint (easier - recommended)
         proxy_manager = ProxyManager(
             proxy_url=args.proxy_url,
