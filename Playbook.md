@@ -190,6 +190,247 @@ cat tech_results.json | jq -r 'select(.tech[]? | contains("Next.js") or contains
 # Step 3: Scan only React/Next.js targets (faster, more focused)
 python3 react_scanner_proxy.py -f react_targets.txt --proxy "http://user:pass@p.webshare.io:80" -v -o results.json
 
+FAST SCANNING WORKFLOW 🚀 (RECOMMENDED - Most Efficient)
+The `fast_scan.sh` script automates the entire workflow: subdomain discovery → tech detection → scanning → report generation.
+
+STEP 1: Install jq (JSON Processor)
+bash# On your Lightsail instance
+sudo apt update
+sudo apt install jq -y
+
+# Verify
+jq --version
+# Should output: jq-1.6 or similar
+
+STEP 2: Test Each Component
+
+Test 1: Subfinder
+bash# Create test file
+echo "vercel.com" > test_domain.txt
+
+# Test subfinder
+subfinder -dL test_domain.txt -silent
+# Should output subdomains:
+# www.vercel.com
+# api.vercel.com
+# app.vercel.com
+# ...
+
+Test 2: httpx with tech-detect
+bash# Test httpx tech detection
+echo "https://vercel.com" | httpx -silent -tech-detect -json
+# Should output JSON with tech array
+
+Test 3: jq filtering
+bash# Test the full filter
+echo "https://vercel.com" | httpx -silent -tech-detect -json | jq -r 'select(.tech[]? | contains("Next.js") or contains("React")) | .url'
+# Should output:
+# https://vercel.com
+
+Test 4: Full pipeline (small test)
+bash# Test complete pipeline with one domain
+echo "vercel.com" > test.txt
+
+subfinder -dL test.txt -silent | \
+httpx -silent -threads 50 -tech-detect -json | \
+jq -r 'select(.tech[]? | contains("Next.js") or contains("React")) | .url' > test_react.txt
+
+python3 react_scanner_proxy.py -f test_react.txt --proxy "http://YOUR_USER:YOUR_PASS@p.webshare.io:80" -v -o test_results.json
+
+**Expected output:**
+```
+[*] Loading targets from -
+[*] Total targets after expansion: 3
+[+] Using rotating proxy endpoint
+[12:34:56] [INFO] Scanning: https://vercel.com
+[12:34:57] [INFO] Scanning: https://nextjs.org
+...
+```
+
+STEP 3: Configure fast_scan.sh
+bash# Edit the script to add your proxy credentials
+nano fast_scan.sh
+
+# Find this line (around line 8):
+# PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
+
+# Replace with your actual credentials:
+# PROXY="http://your_username:your_password@p.webshare.io:80"
+
+# Make script executable
+chmod +x fast_scan.sh
+
+STEP 4: Create Your Domains File
+bashnano google_domains.txt
+```
+
+Add your targets:
+```
+gemini.google.com
+ai.google.dev
+makersuite.google.com
+aistudio.google.com
+```
+
+STEP 5: Run Your First Scan
+bash# Start in screen session so it doesn't stop if you disconnect
+screen -S fast-scan
+
+# Run the scan
+./fast_scan.sh google_domains.txt google-ai
+
+# Detach from screen: Ctrl+A, then D
+# Reattach later: screen -r fast-scan
+```
+
+**EXPECTED OUTPUT:**
+```
+╔═══════════════════════════════════════════════════════════════╗
+║        Fast React2Shell Scanner - Tech Detection Mode       ║
+╚═══════════════════════════════════════════════════════════════╝
+
+[*] Domains file: google_domains.txt
+[*] Output prefix: google-ai
+[!] Active APT exploitation ongoing (Dec 2025)
+
+[1/4] Finding subdomains with Subfinder...
+      ✓ Found 147 subdomains
+
+[2/4] Detecting React/Next.js sites with httpx...
+      ✓ Found 23 React/Next.js sites
+
+[3/4] Scanning for CVE-2025-55182 (React2Shell)...
+[+] Using rotating proxy endpoint
+[12:34:56] [INFO] Scanning: https://gemini.google.com
+[12:34:58] [INFO] Scanning: https://ai-studio.google.com
+...
+
+[4/4] Generating bug bounty reports...
+      ✓ Generated 3 reports
+
+╔═══════════════════════════════════════════════════════════════╗
+║                     SCAN COMPLETE                            ║
+╚═══════════════════════════════════════════════════════════════╝
+
+Summary:
+  • Total subdomains:     147
+  • React/Next.js sites:  23
+  • Vulnerable sites:     3
+
+Output files:
+  • google-ai_subs.txt      - All discovered subdomains
+  • google-ai_react.txt     - React/Next.js sites only
+  • google-ai_results.json  - Scan results
+  • google-ai_reports/      - Bug bounty reports (if any)
+```
+
+ALTERNATIVE: Pure One-Liner (No Script)
+If you prefer the raw command:
+bash# Set proxy once
+export PROXY="http://YOUR_USER:YOUR_PASS@p.webshare.io:80"
+
+# Run complete scan
+subfinder -dL google_domains.txt -silent | \
+tee google_subs.txt | \
+httpx -silent -threads 50 -tech-detect -json | \
+tee google_httpx.json | \
+jq -r 'select(.tech[]? | contains("Next.js") or contains("React")) | .url' | \
+tee google_react.txt > /dev/null
+
+python3 react_scanner_proxy.py -f google_react.txt --proxy $PROXY -v -o google_results.json
+
+# Generate reports
+python3 analyze_results.py -i google_results.json -o google_reports/ --confidence high
+
+TROUBLESHOOTING
+
+Problem: jq not found
+bashsudo apt install jq -y
+
+Problem: Empty results from jq
+bash# Test httpx output manually
+echo "https://vercel.com" | httpx -tech-detect -json | jq .
+# Check if tech array exists
+echo "https://vercel.com" | httpx -tech-detect -json | jq '.tech'
+
+Problem: httpx shows "no targets"
+bash# Check subfinder output
+subfinder -dL google_domains.txt -silent
+# If empty, check domain file
+cat google_domains.txt
+
+Problem: Scanner receives no input
+bash# Save filtered targets to file first, then scan
+subfinder -dL google_domains.txt -silent | \
+httpx -silent -threads 50 -tech-detect -json | \
+jq -r 'select(.tech[]? | contains("Next.js") or contains("React")) | .url' > debug_targets.txt
+
+# Check what was filtered
+cat debug_targets.txt
+
+# Then scan
+python3 react_scanner_proxy.py -f debug_targets.txt --proxy $PROXY -v -o results.json
+
+PERFORMANCE BENCHMARKS
+
+Small Program (10 root domains)
+- Subfinder: 2 min → 50 subdomains
+- httpx: 1 min → 8 React sites
+- Scanner: 3 min → scan complete
+- Total: ~6 minutes
+
+Medium Program (50 root domains)
+- Subfinder: 5 min → 200 subdomains
+- httpx: 3 min → 30 React sites
+- Scanner: 8 min → scan complete
+- Total: ~16 minutes
+
+Large Program (100+ root domains)
+- Subfinder: 10 min → 500 subdomains
+- httpx: 5 min → 60 React sites
+- Scanner: 15 min → scan complete
+- Total: ~30 minutes
+
+OPTIMIZATIONS
+
+Even Faster (More Aggressive)
+bash# Edit fast_scan.sh to use:
+# -threads 100 (instead of 50)
+# -t 10 (instead of 5)
+# --delay 0.5 (instead of 1.0)
+
+More Stealthy (Slower)
+bash# Edit fast_scan.sh to use:
+# -threads 20 (instead of 50)
+# -t 3 (instead of 5)
+# --delay 2.0 (instead of 1.0)
+
+FINAL CHECKLIST
+✅ jq installed (jq --version)
+✅ subfinder installed (subfinder -version)
+✅ httpx installed (httpx -version)
+✅ Proxy credentials added to fast_scan.sh
+✅ Domains file created
+✅ Scanner scripts present
+✅ Test run successful
+
+YOUR DAILY WORKFLOW
+bash# 1. Create domains file for new program
+nano shopify_domains.txt
+# Add: shopify.com, myshopify.com, etc.
+
+# 2. Run scan in screen
+screen -S shopify-scan
+./fast_scan.sh shopify_domains.txt shopify
+# Ctrl+A, D to detach
+
+# 3. Check results later
+screen -r shopify-scan
+
+# 4. Submit reports
+ls shopify_reports/
+# Open each .md file and submit to bug bounty program
+
 PROXY ROTATION OPTIONS
 The scanner automatically rotates proxies to avoid rate limiting and IP bans. You have three options:
 

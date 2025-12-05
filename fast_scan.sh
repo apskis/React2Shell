@@ -53,9 +53,8 @@ echo "[3/4] Scanning for CVE-2025-55182 (React2Shell)..."
 if [ "$REACT_COUNT" -eq "0" ]; then
     echo "      ⚠ No React/Next.js sites found, skipping scan"
 else
-    cat ${OUTPUT_NAME}_react.txt | \
     python3 react_scanner_proxy.py \
-        -f - \
+        -f ${OUTPUT_NAME}_react.txt \
         --proxy $PROXY \
         -v \
         -o ${OUTPUT_NAME}_results.json \
