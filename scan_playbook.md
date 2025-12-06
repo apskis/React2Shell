@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.16
+**Version:** v2.17
 
 **Framework Coverage:**
 - Next.js (primary target)
@@ -23,7 +23,8 @@ The scanner detects all vulnerable RSC frameworks identified by Wiz and other se
 | `fast_scan.sh` | Main wrapper script - full attack surface recon |
 | `scan_program.sh` | 4-stage pipeline (subfinder → httpx → scanner → reports) |
 | `quick_check_proxy.py` | Fast triage scanner |
-| `react_scanner_proxy.py` | Full detailed scanner |
+| `react_scanner_proxy.py` | Full detailed scanner with CVE correlation |
+| `cve_correlator.py` | CVE correlation engine (queries NVD API) |
 | `analyze_results.py` | Generate bug bounty reports |
 | `safe_poc_validator.py` | Validate specific targets (see poc_playbook.md) |
 | `setup_webshare_proxies.py` | Configure proxy settings |
@@ -72,6 +73,50 @@ The scripts don't require root privileges, and `sudo` doesn't preserve your `PRO
 # ❌ Wrong - sudo doesn't preserve PROXY
 sudo ./fast_scan.sh domains.txt scan-name
 ```
+
+---
+
+## NVD API Key Setup (Optional but Recommended)
+
+For CVE correlation with live NVD database queries, you need an API key.
+
+### Step 1: Get NVD API Key (Free)
+1. Go to [NVD API Key Request](https://nvd.nist.gov/developers/request-an-api-key)
+2. Fill out the form with your email
+3. Check your email for the API key
+
+### Step 2: Secure Storage
+
+**Option A: Environment Variable (Recommended)**
+```bash
+# Add to ~/.bashrc (never commit this!)
+echo 'export NVD_API_KEY="your-api-key-here"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Option B: .env File**
+```bash
+# Create .env file in project directory
+echo 'NVD_API_KEY=your-api-key-here' > .env
+chmod 600 .env  # Restrict permissions
+
+# Add to .gitignore to prevent accidental commits
+echo '.env' >> .gitignore
+```
+
+### Step 3: Verify Setup
+```bash
+echo $NVD_API_KEY
+# Should show your API key
+
+# Test with scanner
+python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --correlate-cves
+```
+
+### Benefits of NVD API Key
+- **Without key**: Local CVE database only (React2Shell + common Next.js CVEs)
+- **With key**: Live NVD queries for comprehensive CVE coverage
+- **Rate limits**: 5 requests/30s without key, 50 requests/30s with key
 
 ---
 
@@ -390,25 +435,53 @@ Options:
 -v, --verbose        Verbose output
 -o, --output FILE    Output JSON file
 --format FORMAT      json, csv, or txt
---log-file FILE      Log all output to file (NEW in v2.16)
---ca-cert FILE       Custom CA certificate bundle for internal domains (NEW in v2.16)
+--log-file FILE      Log all output to file
+--ca-cert FILE       Custom CA certificate bundle for internal domains
 --verify-ssl         Enable SSL verification (default: disabled for scanning)
+
+Bandwidth Optimization (NEW in v2.17):
+--skip-internal      Skip internal domains (.test., .internal., etc.) - enabled by default
+--no-skip-internal   Disable skipping internal domains (scan everything)
+--no-cache           Disable response caching (not recommended)
+
+CVE Correlation (NEW in v2.17):
+--correlate-cves     Correlate findings with CVE database after scan
+--nvd-api-key KEY    NVD API key for CVE lookups (or set NVD_API_KEY env var)
 
 Examples:
   # Basic scan (uses 20 second timeout by default)
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
 
-  # Reduce timeout for fast networks (not recommended with proxies)
-  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 10 -v -o results.json
+  # Scan with CVE correlation (recommended)
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --correlate-cves
 
-  # Reduce threads and increase delay for stability
-  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --delay 2.0 -v -o results.json
+  # Scan with NVD API for live CVE lookups
+  export NVD_API_KEY="your-api-key"
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --correlate-cves
 
-  # Enable logging to file (NEW in v2.16)
+  # Force scan internal domains (normally skipped)
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --no-skip-internal -v -o results.json
+
+  # Enable logging to file
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --log-file scan.log
+```
 
-  # Scan internal domains with custom CA cert (NEW in v2.16)
-  python3 react_scanner_proxy.py -f internal_targets.txt --ca-cert /path/to/corporate-ca.pem --log-file audit.log
+### cve_correlator.py (NEW in v2.17)
+```
+Standalone CVE correlation tool - can be run on existing scan results.
+
+-i, --input FILE     Input JSON file from react_scanner_proxy.py (required)
+-o, --output FILE    Output file for enriched results
+--nvd                Query NVD API for additional CVEs
+--api-key KEY        NVD API key (or set NVD_API_KEY env var)
+
+Examples:
+  # Correlate existing results with local CVE database
+  python3 cve_correlator.py -i results.json -o results_enriched.json
+
+  # Correlate with live NVD API queries
+  export NVD_API_KEY="your-api-key"
+  python3 cve_correlator.py -i results.json -o results_enriched.json --nvd
 ```
 
 ---
