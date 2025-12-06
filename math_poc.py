@@ -22,7 +22,7 @@ def get_public_ip():
     try:
         response = requests.get('https://api.ipify.org?format=json', timeout=5)
         return response.json().get('ip', 'unknown')
-    except:
+    except (requests.RequestException, ValueError, KeyError):
         return 'unknown'
 
 def get_local_ip():
@@ -33,7 +33,7 @@ def get_local_ip():
         ip = s.getsockname()[0]
         s.close()
         return ip
-    except:
+    except (socket.error, OSError):
         return 'unknown'
 
 def create_math_payload():
