@@ -192,6 +192,21 @@ echo $PROXY            # Should show your proxy URL
 
 ---
 
+## Setup
+
+**IMPORTANT: Make scripts executable before first use:**
+```bash
+# Make all Python and shell scripts executable (run from project directory)
+chmod +x *.py *.sh
+
+# Verify scripts are executable
+ls -l *.py *.sh | grep -E "^-rwx"
+```
+
+**Note:** This is also included in Step 8 above, but make sure it's done before running scans.
+
+---
+
 ## Usage
 
 ### Full Attack Surface Recon (Recommended)
