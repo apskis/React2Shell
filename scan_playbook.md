@@ -20,10 +20,10 @@ The scanner detects all vulnerable RSC frameworks identified by Wiz and other se
 
 | File | Purpose |
 |------|---------|
-| `fast_scan.sh` | Main wrapper script - full attack surface recon |
-| `scan_program.sh` | 4-stage pipeline (subfinder → httpx → scanner → reports) |
+| `fast_scan.sh` | Main wrapper script - full attack surface recon with CVE correlation |
+| `scan_program.sh` | 5-stage pipeline (subfinder → httpx → scanner → CVE correlate → reports) |
 | `quick_check_proxy.py` | Fast triage scanner |
-| `react_scanner_proxy.py` | Full detailed scanner with CVE correlation |
+| `react_scanner_proxy.py` | Full detailed scanner with bandwidth optimization |
 | `cve_correlator.py` | CVE correlation engine (queries NVD API) |
 | `analyze_results.py` | Generate bug bounty reports |
 | `safe_poc_validator.py` | Validate specific targets (see poc_playbook.md) |
@@ -141,40 +141,48 @@ echo "illumina.com" > domains.txt
 
 This runs the complete pipeline with all traffic proxied through Webshare.
 
-This runs the complete 4-stage pipeline:
+This runs the complete 5-stage pipeline:
 1. **Subfinder** → Subdomain enumeration (via proxy)
 2. **httpx** → Tech detection for React/Next.js (via proxy)
 3. **Scanner** → CVE-2025-55182 detection (via proxy)
-4. **Reports** → Bug bounty report generation
+4. **CVE Correlate** → Map findings to known CVEs (NVD + local DB)
+5. **Reports** → Bug bounty report generation
 
 ### Expected Output
 
 ```
 ╔═══════════════════════════════════════════════════════════════╗
-║        Fast React2Shell Scanner - Tech Detection Mode         ║
+║     Fast React2Shell Scanner v2.17 - CVE Correlation Mode     ║
 ╚═══════════════════════════════════════════════════════════════╝
 
 [*] Domains file: domains.txt
 [*] Output prefix: mycompany
+[*] CVE Correlation: enabled
+[*] NVD API Key: configured
 [!] Active APT exploitation ongoing (Dec 2025)
 
-[1/4] Finding subdomains with Subfinder...
+[1/5] Finding subdomains with Subfinder...
       ✓ Found 147 subdomains
 
-[2/4] Detecting React/Next.js sites with httpx...
+[2/5] Detecting React/Next.js sites with httpx...
       ✓ Found 23 React/Next.js sites
 
-[3/4] Scanning for CVE-2025-55182 (React2Shell)...
+[3/5] Scanning for CVE-2025-55182 (React2Shell)...
 [+] Using rotating proxy endpoint
     http://****:****@p.webshare.io:80
 
-[4/4] Generating bug bounty reports...
+[4/5] Correlating findings with CVE database...
+      Using NVD API for live CVE lookups
+      ✓ Correlated 5 CVEs with findings
+
+[5/5] Generating bug bounty reports...
       ✓ Generated 3 reports
 
 Summary:
   • Total subdomains:     147
   • React/Next.js sites:  23
   • Vulnerable sites:     3
+  • Related CVEs:         5
 ```
 
 ---
@@ -327,9 +335,13 @@ This runs the complete pipeline with all traffic proxied through Webshare:
 
 ### Direct Script Usage
 
-#### scan_program.sh (4-stage pipeline)
+#### scan_program.sh (5-stage pipeline)
 ```bash
-./scan_program.sh -n mycompany -d domains.txt -p "$PROXY"
+# Full scan with CVE correlation
+./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --correlate-cves
+
+# Without CVE correlation
+./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --no-correlate
 ```
 
 #### quick_check_proxy.py (fast triage)
@@ -374,33 +386,41 @@ Options:
                    etc.
   -l, --log        Enable logging to file (saves all output for auditing)
   --ca-cert FILE   Custom CA certificate for internal/corporate domains
+  --no-correlate   Disable CVE correlation (enabled by default)
 
 Environment Variables:
   PROXY            Proxy URL (e.g., http://user:pass@p.webshare.io:80)
                    Set this before running: export PROXY="..."
+  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)
 
 Examples:
-  # Default depth (1 level)
+  # Full scan with CVE correlation (default, recommended)
+  export NVD_API_KEY="your-api-key"
   ./fast_scan.sh domains.txt scan-name
 
-  # Depth 2 (2 levels deep)
+  # Scan without CVE correlation
+  ./fast_scan.sh domains.txt scan-name --no-correlate
+
+  # Depth 2 with CVE correlation
   ./fast_scan.sh domains.txt scan-name -d 2
 
   # Depth 3 with custom output
   ./fast_scan.sh domains.txt scan-name -d 3 -o ./scans
 
-  # Enable logging to file (NEW in v2.16)
+  # Enable logging to file
   ./fast_scan.sh domains.txt scan-name -l
   # Log saved to: results/scan-name_scan_20251206_143022.log
 
-  # Scan internal domains with custom CA cert (NEW in v2.16)
+  # Scan internal domains with custom CA cert
   ./fast_scan.sh internal_domains.txt corp-scan -l --ca-cert /path/to/corporate-ca.pem
 
 What it does:
   1. Checks dependencies (subfinder, httpx, jq, Python scripts)
   2. Runs scan_program.sh internally with PROXY env var
-  3. Complete pipeline: subfinder → httpx -tech-detect → jq → scanner → reports
+  3. Complete 5-stage pipeline:
+     - subfinder → httpx -tech-detect → jq → scanner → CVE correlate → reports
   4. All traffic automatically proxied through PROXY environment variable
+  5. CVE correlation enabled by default (uses NVD_API_KEY if available)
 ```
 
 ### scan_program.sh
@@ -422,6 +442,19 @@ Options:
                        1 = x.example.com, 2 = x.y.example.com, etc.
   -l, --log            Enable logging to file (auto-named based on scan)
   --ca-cert FILE       Custom CA certificate for internal domains
+  --correlate-cves     Enable CVE correlation with NVD database
+  --no-correlate       Disable CVE correlation
+
+Environment Variables:
+  NVD_API_KEY          NVD API key for live CVE lookups (optional)
+
+Examples:
+  # Full scan with CVE correlation
+  export NVD_API_KEY="your-api-key"
+  ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --correlate-cves
+
+  # Scan without CVE correlation
+  ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --no-correlate
 ```
 
 ### react_scanner_proxy.py
@@ -547,7 +580,13 @@ mycompany_react.txt (React/Next.js/RSC framework sites)
 mycompany_results.json (vulnerability scan)
     │
     ▼
-[5] analyze_results.py
+[5] cve_correlator.py (NVD API + local CVE database)
+    │
+    ▼
+mycompany_cve_enriched.json (CVE-enriched results)
+    │
+    ▼
+[6] analyze_results.py
     │
     ▼
 mycompany_reports/ (bug bounty reports)
@@ -563,6 +602,7 @@ mycompany_reports/ (bug bounty reports)
 | `{prefix}_httpx.json` | Tech detection results (JSON) |
 | `{prefix}_react.txt` | Filtered React/Next.js URLs |
 | `{prefix}_results.json` | Vulnerability scan results |
+| `{prefix}_cve_enriched.json` | CVE-enriched results (when correlation enabled) |
 | `{prefix}_reports/` | Bug bounty report files |
 | `{prefix}_scan_{timestamp}.log` | Scan log file (when `-l` flag is used) |
 
