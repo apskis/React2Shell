@@ -863,24 +863,7 @@ def save_results(results, output_format='json', output_file=None):
             else:
                 f.write("  None\n\n")
 
-            # Write NOT VULNERABLE targets with analysis
-            f.write("\nNOT VULNERABLE TARGETS (with analysis):\n")
-            f.write("-" * 40 + "\n")
-            clean_results = [r for r in results if not r.get('vulnerable') and not r.get('error')]
-            if clean_results:
-                for result in clean_results:
-                    f.write(f"\n[CLEAN] {result['url']}\n")
-                    analysis = result.get('scan_analysis', {})
-                    f.write(f"  JS bundles: {analysis.get('js_bundles_analyzed', 0)}/{analysis.get('js_bundles_found', 0)} analyzed\n")
-                    f.write(f"  Endpoints responding: {analysis.get('endpoints_responding', 0)}/6\n")
-                    f.write(f"  Flight protocol endpoints: {analysis.get('flight_protocol_endpoints', 0)}\n")
-                    f.write(f"  Next.js header: {'Yes' if analysis.get('nextjs_header_present') else 'No'}\n")
-                    f.write(f"  RSC content-type: {'Yes' if analysis.get('rsc_content_type') else 'No'}\n")
-                    if result.get('assessment_reason'):
-                        f.write(f"  Assessment: {result['assessment_reason']}\n")
-                    f.write("\n")
-            else:
-                f.write("  None\n")
+            # NOT VULNERABLE targets section removed - only show vulnerable targets in reports
         
         print(f"\n[+] Results saved to {output_file}")
 
@@ -1082,19 +1065,7 @@ Examples:
             if result.get('assessment_reason'):
                 print(f"        Reason: {result['assessment_reason']}")
 
-    # Show NOT VULNERABLE targets with reasoning
-    not_vulnerable = [r for r in results if not r.get('vulnerable') and not r.get('error')]
-    if not_vulnerable:
-        print("\nNOT VULNERABLE TARGETS (with analysis):")
-        for result in not_vulnerable:
-            analysis = result.get('scan_analysis', {})
-            print(f"\n  [\033[94mCLEAN\033[0m] {result['url']}")
-            print(f"        JS bundles: {analysis.get('js_bundles_analyzed', 0)}/{analysis.get('js_bundles_found', 0)} analyzed")
-            print(f"        Endpoints responding: {analysis.get('endpoints_responding', 0)}/6 (Flight protocol: {analysis.get('flight_protocol_endpoints', 0)})")
-            print(f"        Next.js header: {'Yes' if analysis.get('nextjs_header_present') else 'No'}")
-            print(f"        RSC content-type: {'Yes' if analysis.get('rsc_content_type') else 'No'}")
-            if result.get('assessment_reason'):
-                print(f"        Assessment: {result['assessment_reason']}")
+    # NOT VULNERABLE targets section removed - only show vulnerable targets
 
     # Save results
     save_results(results, args.format, args.output)
