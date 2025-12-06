@@ -61,6 +61,18 @@ echo $PROXY
 # Should output: http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80
 ```
 
+**⚠️ IMPORTANT: Don't use `sudo` to run scans!**
+
+The scripts don't require root privileges, and `sudo` doesn't preserve your `PROXY` environment variable. If you see "Proxy URL is required" when using `sudo`, run the script without it:
+
+```bash
+# ✅ Correct - run as normal user
+./fast_scan.sh domains.txt scan-name
+
+# ❌ Wrong - sudo doesn't preserve PROXY
+sudo ./fast_scan.sh domains.txt scan-name
+```
+
 ---
 
 ## Quick Start
@@ -427,6 +439,7 @@ mycompany_reports/ (bug bounty reports)
 | Issue | Solution |
 |-------|----------|
 | `PROXY not set` | `export PROXY="http://user:pass@p.webshare.io:80"` |
+| `PROXY not found when using sudo` | **Don't use sudo** - scripts don't need root privileges. If you must use sudo, use `sudo -E` to preserve environment: `sudo -E ./fast_scan.sh domains.txt scan-name` |
 | `subfinder not found` | `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` |
 | `httpx not found` | `go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest` |
 | `jq not found` | `sudo apt install jq -y` |
@@ -434,6 +447,37 @@ mycompany_reports/ (bug bounty reports)
 | Proxy error | Verify credentials at webshare.io dashboard |
 | Rate limited | Reduce threads: `-t 10` |
 | No subdomains found | Check domains.txt format (one domain per line) |
+
+### Common Issues
+
+#### Issue: "Proxy URL is required" when using sudo
+
+**Problem:** When you run scripts with `sudo`, it doesn't preserve your user's environment variables (like `PROXY`).
+
+**Solutions (in order of preference):**
+
+1. **Don't use sudo** (Recommended):
+   ```bash
+   # Scripts don't need root privileges - run as normal user
+   ./fast_scan.sh domains.txt scan-name
+   ```
+
+2. **Use sudo -E to preserve environment:**
+   ```bash
+   sudo -E ./fast_scan.sh domains.txt scan-name
+   ```
+
+3. **Pass proxy as argument:**
+   ```bash
+   sudo ./fast_scan.sh domains.txt scan-name -p "http://user:pass@p.webshare.io:80"
+   ```
+
+4. **Set PROXY in root's environment (not recommended):**
+   ```bash
+   sudo su
+   export PROXY="http://user:pass@p.webshare.io:80"
+   ./fast_scan.sh domains.txt scan-name
+   ```
 
 ---
 
