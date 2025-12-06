@@ -4,8 +4,14 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.9
+Version: v2.10
 Updated: December 2025
+
+v2.10 Changes:
+- Added scan_analysis field showing what was checked
+- Added assessment_reason field explaining vulnerability determination
+- Enhanced summary output with detailed NOT VULNERABLE analysis
+- JS bundle analysis count tracking
 """
 
 import requests
@@ -438,22 +444,26 @@ class ReactScanner:
             'react_version': None,
             'server_components': False,
             'react_19_detected': False,
-            'rsc_enabled': False
+            'rsc_enabled': False,
+            'js_bundles_analyzed': 0,
+            'js_bundles_found': 0
         }
-        
+
         try:
             # Find JS file references
             js_pattern = r'(?:src|href)=["\']([^"\']*\.js[^"\']*)["\']'
             js_links = re.findall(js_pattern, response.text)
-            
+            findings['js_bundles_found'] = len(js_links)
+
             # Check first 10 JS files
             for js_path in js_links[:10]:
                 js_url = urljoin(url, js_path)
-                
+
                 js_response = self.make_request(js_url)
                 if not js_response:
                     continue
-                
+
+                findings['js_bundles_analyzed'] += 1
                 js_content = js_response.text
                 
                 # NEW: More specific React 19 detection
@@ -566,7 +576,7 @@ class ReactScanner:
         """Perform complete scan on a single target - UPDATED"""
         url = self.normalize_url(url)
         self.log(f"Scanning: {url}", "INFO")
-        
+
         result = {
             'url': url,
             'timestamp': datetime.now().isoformat(),
@@ -576,6 +586,8 @@ class ReactScanner:
             'endpoints': [],
             'findings': {},
             'waf_protection': {},
+            'scan_analysis': {},
+            'assessment_reason': '',
             'threat_context': 'Active exploitation by Chinese APT groups (Dec 2025)'
         }
         
@@ -595,35 +607,71 @@ class ReactScanner:
             return result
         
         result['indicators'] = header_indicators
-        
+
         # Step 2: Check JavaScript bundles
         js_findings = self.check_javascript_bundles(url, response)
         result['findings'] = js_findings
-        
+
         # Step 3: Check for RSC endpoints
         endpoints = self.check_rsc_endpoints(url)
         result['endpoints'] = endpoints
-        
-        # Determine vulnerability status and confidence
+
+        # Build scan analysis summary
+        flight_endpoints = [e for e in endpoints if e.get('flight_protocol')]
+        result['scan_analysis'] = {
+            'js_bundles_found': js_findings.get('js_bundles_found', 0),
+            'js_bundles_analyzed': js_findings.get('js_bundles_analyzed', 0),
+            'endpoints_checked': 6,  # Number of RSC endpoints we probe
+            'endpoints_responding': len(endpoints),
+            'flight_protocol_endpoints': len(flight_endpoints),
+            'nextjs_header_present': header_indicators.get('nextjs', False),
+            'rsc_content_type': header_indicators.get('react_server', False),
+        }
+
+        # Determine vulnerability status and confidence WITH REASONING
+        reasons = []
+
         if js_findings['vulnerable_version']:
             result['vulnerable'] = True
             result['confidence'] = 'high'
+            result['assessment_reason'] = f"VULNERABLE: Confirmed vulnerable React version detected ({js_findings['react_version']})"
             self.log(f"[\033[91mCRITICAL\033[0m] VULNERABLE (HIGH): {url} - Version: {js_findings['react_version']}", "FOUND")
         elif js_findings['react_19_detected'] and js_findings['rsc_enabled']:
-            # React 19 with RSC but version unclear
             result['vulnerable'] = True
             result['confidence'] = 'medium'
+            result['assessment_reason'] = "VULNERABLE: React 19.x detected with React Server Components enabled. Exact version unclear but likely affected."
             self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - React 19 + RSC detected", "FOUND")
-        elif js_findings['server_components'] and any(e.get('flight_protocol') for e in endpoints):
-            # RSC with Flight protocol confirmed
+        elif js_findings['server_components'] and flight_endpoints:
             result['vulnerable'] = True
             result['confidence'] = 'medium'
+            result['assessment_reason'] = "VULNERABLE: React Server Components with Flight protocol confirmed. RSC infrastructure present."
             self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - RSC + Flight protocol", "FOUND")
         elif header_indicators['nextjs'] or js_findings['server_components']:
             result['vulnerable'] = True
             result['confidence'] = 'low'
+            result['assessment_reason'] = "POSSIBLY VULNERABLE: Next.js or React Server Components detected, but no vulnerable version confirmed."
             self.log(f"[\033[92mINFO\033[0m] POSSIBLE (LOW): {url} - React/Next.js detected", "FOUND")
-        
+        else:
+            # NOT VULNERABLE - build detailed explanation
+            if not header_indicators.get('nextjs'):
+                reasons.append("No Next.js header (X-Powered-By)")
+            if not header_indicators.get('react_server'):
+                reasons.append("No RSC content-type header")
+            if not js_findings.get('react_19_detected'):
+                reasons.append("No React 19.x version detected in JS bundles")
+            if not js_findings.get('server_components'):
+                reasons.append("No react-server-dom package found")
+            if not js_findings.get('rsc_enabled'):
+                reasons.append("RSC not enabled")
+            if not flight_endpoints:
+                reasons.append("No Flight protocol responses from endpoints")
+
+            # Note about endpoints returning 200
+            if endpoints:
+                reasons.append(f"{len(endpoints)} endpoint(s) returned 200 but without RSC/Flight markers")
+
+            result['assessment_reason'] = "NOT VULNERABLE: " + "; ".join(reasons)
+
         return result
     
     def scan_from_file(self, filename):
@@ -713,40 +761,73 @@ def save_results(results, output_format='json', output_file=None):
             f.write("- 39% of cloud environments contain vulnerable instances\n")
             f.write("- 968,000+ servers potentially vulnerable\n\n")
             
-            for result in results:
-                if result.get('vulnerable'):
+            # Write vulnerable targets
+            f.write("VULNERABLE TARGETS:\n")
+            f.write("-" * 40 + "\n")
+            vuln_results = [r for r in results if r.get('vulnerable')]
+            if vuln_results:
+                for result in vuln_results:
                     confidence = result.get('confidence', 'unknown').upper()
                     f.write(f"\n[{confidence}] {result['url']}\n")
-                    
+
                     if result.get('waf_protection', {}).get('protected'):
                         waf_type = result['waf_protection']['waf_type']
                         f.write(f"  WAF: {waf_type}\n")
-                    
+
                     if result.get('findings', {}).get('react_version'):
                         f.write(f"  Version: {result['findings']['react_version']}\n")
-                    
+
                     if result.get('findings', {}).get('react_19_detected'):
                         f.write(f"  React 19.x: YES\n")
-                    
+
                     if result.get('findings', {}).get('rsc_enabled'):
                         f.write(f"  RSC Enabled: YES\n")
-                    
+
+                    if result.get('assessment_reason'):
+                        f.write(f"  Assessment: {result['assessment_reason']}\n")
+
                     if result.get('endpoints'):
                         f.write(f"  RSC Endpoints: {len(result['endpoints'])}\n")
                         for endpoint in result['endpoints'][:3]:
-                            flight = "✓ Flight" if endpoint.get('flight_protocol') else ""
+                            flight = "[Flight]" if endpoint.get('flight_protocol') else ""
                             f.write(f"    - {endpoint['url']} {flight}\n")
-                    
+
                     f.write("\n")
+            else:
+                f.write("  None\n\n")
+
+            # Write NOT VULNERABLE targets with analysis
+            f.write("\nNOT VULNERABLE TARGETS (with analysis):\n")
+            f.write("-" * 40 + "\n")
+            clean_results = [r for r in results if not r.get('vulnerable') and not r.get('error')]
+            if clean_results:
+                for result in clean_results:
+                    f.write(f"\n[CLEAN] {result['url']}\n")
+                    analysis = result.get('scan_analysis', {})
+                    f.write(f"  JS bundles: {analysis.get('js_bundles_analyzed', 0)}/{analysis.get('js_bundles_found', 0)} analyzed\n")
+                    f.write(f"  Endpoints responding: {analysis.get('endpoints_responding', 0)}/6\n")
+                    f.write(f"  Flight protocol endpoints: {analysis.get('flight_protocol_endpoints', 0)}\n")
+                    f.write(f"  Next.js header: {'Yes' if analysis.get('nextjs_header_present') else 'No'}\n")
+                    f.write(f"  RSC content-type: {'Yes' if analysis.get('rsc_content_type') else 'No'}\n")
+                    if result.get('assessment_reason'):
+                        f.write(f"  Assessment: {result['assessment_reason']}\n")
+                    f.write("\n")
+            else:
+                f.write("  None\n")
         
         print(f"\n[+] Results saved to {output_file}")
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.9 - UPDATED December 2025',
+        description='React2Shell Scanner v2.10 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.10:
+  - Added scan_analysis field showing what was checked (JS bundles, endpoints)
+  - Added assessment_reason explaining vulnerability determination
+  - Enhanced summary output with detailed NOT VULNERABLE analysis
+  - Tracks JS bundle analysis count for transparency
 UPDATES in v2.9:
   - Replaced emojis with ANSI color-coded labels (bash-friendly)
   - Added version banners to all Python scripts
@@ -823,8 +904,8 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.9 - UPDATED December 2025      ║
-║     WAF Detection • Flight Protocol • Active Exploitation    ║
+║       React2Shell Scanner v2.10 - UPDATED December 2025     ║
+║   WAF Detection • Flight Protocol • Detailed Assessment      ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
     
@@ -921,7 +1002,23 @@ Examples:
             label = confidence_label.get(result.get('confidence', 'low'), "[\033[90mUNKNOWN\033[0m]")
             waf = f" [WAF: {result['waf_protection']['waf_type']}]" if result.get('waf_protection', {}).get('protected') else ""
             print(f"  {label} {result['url']} ({result.get('confidence', 'unknown')}){waf}")
-    
+            if result.get('assessment_reason'):
+                print(f"        Reason: {result['assessment_reason']}")
+
+    # Show NOT VULNERABLE targets with reasoning
+    not_vulnerable = [r for r in results if not r.get('vulnerable') and not r.get('error')]
+    if not_vulnerable:
+        print("\nNOT VULNERABLE TARGETS (with analysis):")
+        for result in not_vulnerable:
+            analysis = result.get('scan_analysis', {})
+            print(f"\n  [\033[94mCLEAN\033[0m] {result['url']}")
+            print(f"        JS bundles: {analysis.get('js_bundles_analyzed', 0)}/{analysis.get('js_bundles_found', 0)} analyzed")
+            print(f"        Endpoints responding: {analysis.get('endpoints_responding', 0)}/6 (Flight protocol: {analysis.get('flight_protocol_endpoints', 0)})")
+            print(f"        Next.js header: {'Yes' if analysis.get('nextjs_header_present') else 'No'}")
+            print(f"        RSC content-type: {'Yes' if analysis.get('rsc_content_type') else 'No'}")
+            if result.get('assessment_reason'):
+                print(f"        Assessment: {result['assessment_reason']}")
+
     # Save results
     save_results(results, args.format, args.output)
     
