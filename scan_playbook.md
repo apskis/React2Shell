@@ -294,11 +294,11 @@ python3 quick_check_proxy.py -f targets.txt --proxy-url "$PROXY"
 
 #### react_scanner_proxy.py (detailed scan)
 ```bash
-# Default timeout (10 seconds)
+# Default timeout (20 seconds - optimized for proxy use)
 python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
 
-# Increase timeout for slow networks (15-30 seconds)
-python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --timeout 20
+# Increase timeout for very slow networks (30 seconds)
+python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --timeout 30
 ```
 
 #### analyze_results.py (generate reports)
@@ -385,7 +385,7 @@ Options:
 --proxy URL          Rotating proxy endpoint
 --proxy-url URL      Alias for --proxy
 -t, --threads NUM    Thread count (default: 5)
---timeout SEC        Request timeout in seconds (default: 10, recommended: 15-20 for slow networks)
+--timeout SEC        Request timeout in seconds (default: 20, optimized for proxy use)
 --delay SEC          Delay between requests (default: 1.0)
 -v, --verbose        Verbose output
 -o, --output FILE    Output JSON file
@@ -395,14 +395,14 @@ Options:
 --verify-ssl         Enable SSL verification (default: disabled for scanning)
 
 Examples:
-  # Default timeout (10 seconds)
+  # Basic scan (uses 20 second timeout by default)
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
 
-  # Increase timeout for slow networks/proxies
-  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 20 -v -o results.json
+  # Reduce timeout for fast networks (not recommended with proxies)
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 10 -v -o results.json
 
-  # Reduce threads and increase timeout for stability
-  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --timeout 20 --delay 2.0 -v -o results.json
+  # Reduce threads and increase delay for stability
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --delay 2.0 -v -o results.json
 
   # Enable logging to file (NEW in v2.16)
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --log-file scan.log
@@ -501,7 +501,7 @@ mycompany_reports/ (bug bounty reports)
 |-------|----------|
 | `PROXY not set` | `export PROXY="http://user:pass@p.webshare.io:80"` |
 | `PROXY not found when using sudo` | **Don't use sudo** - scripts don't need root privileges. If you must use sudo, use `sudo -E` to preserve environment: `sudo -E ./fast_scan.sh domains.txt scan-name` |
-| `Timeout warnings` | **Normal behavior** - scanner continues with other targets. To reduce timeouts, increase timeout: `--timeout 20` (default: 10 seconds) |
+| `Timeout warnings` | **Normal behavior** - scanner continues with other targets. Default timeout is now 20 seconds (optimized for proxies). For very slow networks: `--timeout 30` |
 | `SSL: WRONG_VERSION_NUMBER` | Target requires VPN/internal network access, or server is speaking HTTP on HTTPS port. See SSL troubleshooting below. |
 | `CERTIFICATE_VERIFY_FAILED` | Use `--ca-cert /path/to/ca.pem` for internal domains with custom CA certificates |
 | `subfinder not found` | `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` |
@@ -555,23 +555,23 @@ mycompany_reports/ (bug bounty reports)
 
 **Solutions:**
 
-1. **Increase timeout (if many targets are timing out):**
+1. **Increase timeout for very slow networks:**
    ```bash
-   # Use scan_program.sh directly with custom timeout
-   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 20 -v -o results.json
+   # Default is now 20 seconds, increase to 30 for very slow networks
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 30 -v -o results.json
    ```
 
 2. **Reduce threads (if proxy is slow):**
    ```bash
-   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --timeout 15 -v -o results.json
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 -v -o results.json
    ```
 
 3. **Increase delay between requests:**
    ```bash
-   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --delay 2.0 --timeout 20 -v -o results.json
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --delay 2.0 -v -o results.json
    ```
 
-**Note:** The default timeout is 10 seconds. For slow networks or when using proxies, 15-20 seconds is recommended. The scanner will still complete a full scan even with timeouts - it just marks those targets as unreachable and continues.
+**Note:** The default timeout is now 20 seconds (optimized for proxy use). The scanner will still complete a full scan even with timeouts - it just marks those targets as unreachable and continues.
 
 #### Issue: SSL errors when scanning internal/corporate domains (NEW in v2.16)
 

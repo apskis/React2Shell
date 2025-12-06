@@ -365,7 +365,7 @@ class ProxyManager:
 
 
 class ReactScanner:
-    def __init__(self, timeout=10, threads=5, verbose=False, delay=1,
+    def __init__(self, timeout=20, threads=5, verbose=False, delay=1,
                  random_delay=True, proxy_manager=None, verify_ssl=False,
                  ca_cert=None):
         self.timeout = timeout
@@ -2421,8 +2421,8 @@ Examples:
     # Performance settings
     parser.add_argument('-t', '--threads', type=int, default=5,
                        help='Number of concurrent threads (default: 5)')
-    parser.add_argument('--timeout', type=int, default=10,
-                       help='Request timeout in seconds (default: 10)')
+    parser.add_argument('--timeout', type=int, default=20,
+                       help='Request timeout in seconds (default: 20, optimized for proxy use)')
     
     # Rate limiting
     parser.add_argument('--delay', type=float, default=1.0,

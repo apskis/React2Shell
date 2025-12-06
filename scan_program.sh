@@ -239,7 +239,7 @@ if [[ $REACT_COUNT -gt 0 ]]; then
         -v
         -o "$RESULTS_FILE"
         -t 10
-        --timeout 15
+        --timeout 20
         --delay 1.0)
 
     # Add log file if logging enabled
