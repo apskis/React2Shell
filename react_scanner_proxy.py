@@ -4,8 +4,18 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.15
+Version: v2.16
 Updated: December 2025
+
+v2.16 Changes:
+- Added --log-file option to capture all console output to file for auditing
+- Added --ca-cert option for custom CA certificate bundles (corporate/internal domains)
+- Enhanced SSL error handling with specific guidance for common errors:
+  - WRONG_VERSION_NUMBER: Suggests VPN/internal access or HTTP on HTTPS port
+  - CERTIFICATE_VERIFY_FAILED: Points to --ca-cert option
+  - TLSV1_ALERT_INTERNAL_ERROR: Indicates client certificate may be required
+- Log files strip ANSI color codes for clean text output
+- Session headers/footers in log files with timestamps
 
 v2.15 Changes:
 - Server Reference Manifest analysis (exposes callable server functions)
@@ -74,9 +84,46 @@ import random
 import threading
 from collections import deque
 import queue
+import sys
+import os
+import ssl
 
 # Only suppress specific SSL warnings when explicitly requested
 # warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+
+
+class LogWriter:
+    """Tee-style writer that outputs to both console and log file"""
+    def __init__(self, log_file=None):
+        self.terminal = sys.stdout
+        self.log_file = None
+        if log_file:
+            self.log_file = open(log_file, 'a', encoding='utf-8')
+            # Write session header
+            self.log_file.write(f"\n{'='*60}\n")
+            self.log_file.write(f"React2Shell Scanner Session - {datetime.now().isoformat()}\n")
+            self.log_file.write(f"{'='*60}\n\n")
+            self.log_file.flush()
+
+    def write(self, message):
+        self.terminal.write(message)
+        if self.log_file:
+            # Strip ANSI color codes for log file
+            clean_message = re.sub(r'\033\[[0-9;]*m', '', message)
+            self.log_file.write(clean_message)
+            self.log_file.flush()
+
+    def flush(self):
+        self.terminal.flush()
+        if self.log_file:
+            self.log_file.flush()
+
+    def close(self):
+        if self.log_file:
+            self.log_file.write(f"\n{'='*60}\n")
+            self.log_file.write(f"Session ended - {datetime.now().isoformat()}\n")
+            self.log_file.write(f"{'='*60}\n")
+            self.log_file.close()
 
 
 def mask_credentials(url):
@@ -319,7 +366,8 @@ class ProxyManager:
 
 class ReactScanner:
     def __init__(self, timeout=10, threads=5, verbose=False, delay=1,
-                 random_delay=True, proxy_manager=None, verify_ssl=False):
+                 random_delay=True, proxy_manager=None, verify_ssl=False,
+                 ca_cert=None):
         self.timeout = timeout
         self.threads = threads
         self.verbose = verbose
@@ -327,6 +375,7 @@ class ReactScanner:
         self.random_delay = random_delay
         self.proxy_manager = proxy_manager
         self.verify_ssl = verify_ssl
+        self.ca_cert = ca_cert  # Path to custom CA cert bundle or directory
         self._request_count = 0
         self._request_count_lock = threading.Lock()
 
@@ -383,9 +432,15 @@ class ReactScanner:
         if proxies:
             kwargs['proxies'] = proxies
         
-        # Set SSL verification (defaults to False for scanning, but configurable)
-        kwargs['verify'] = self.verify_ssl
-        if not self.verify_ssl:
+        # Set SSL verification with CA cert support
+        if self.ca_cert:
+            # Use custom CA certificate bundle
+            kwargs['verify'] = self.ca_cert
+            self.log(f"Using custom CA cert: {self.ca_cert}", "INFO")
+        elif self.verify_ssl:
+            kwargs['verify'] = True
+        else:
+            kwargs['verify'] = False
             # Suppress SSL warnings only when verification is disabled
             import urllib3
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -398,14 +453,14 @@ class ReactScanner:
         for attempt in range(max_retries):
             try:
                 self._increment_request_count()
-                
+
                 if method.upper() == 'GET':
                     response = requests.get(url, **kwargs)
                 elif method.upper() == 'POST':
                     response = requests.post(url, **kwargs)
                 else:
                     raise ValueError(f"Unsupported method: {method}")
-                
+
                 # Check for rate limiting - respect Retry-After header
                 if response.status_code == 429:
                     retry_after = response.headers.get('Retry-After')
@@ -423,32 +478,62 @@ class ReactScanner:
                     self.log(f"Rate limited on {url}, waiting {wait_time}s...", "WARN")
                     time.sleep(wait_time)
                     continue
-                
+
                 return response
-            
+
+            except requests.exceptions.SSLError as e:
+                error_str = str(e)
+                # Provide specific guidance for common SSL errors
+                if 'WRONG_VERSION_NUMBER' in error_str:
+                    self.log(f"SSL version mismatch on {url} - target may require VPN/internal access, "
+                             f"or server is speaking HTTP on HTTPS port (attempt {attempt + 1}/{max_retries})", "WARN")
+                elif 'CERTIFICATE_VERIFY_FAILED' in error_str:
+                    self.log(f"SSL certificate verification failed on {url} - try --ca-cert for custom CA "
+                             f"or --verify-ssl=false (attempt {attempt + 1}/{max_retries})", "WARN")
+                elif 'TLSV1_ALERT_INTERNAL_ERROR' in error_str:
+                    self.log(f"TLS handshake failed on {url} - server may require client certificate "
+                             f"(attempt {attempt + 1}/{max_retries})", "WARN")
+                else:
+                    self.log(f"SSL error on {url}: {error_str} (attempt {attempt + 1}/{max_retries})", "WARN")
+
+                if attempt < max_retries - 1:
+                    time.sleep(2)
+                    continue
+
             except requests.exceptions.ProxyError:
                 self.log(f"Proxy error (attempt {attempt + 1}/{max_retries})", "WARN")
                 if self.proxy_manager and proxies:
                     self.proxy_manager.mark_dead(proxies)
                     proxies = self.proxy_manager.get_proxy()
                     kwargs['proxies'] = proxies
-                
+
                 if attempt < max_retries - 1:
                     time.sleep(2)
                     continue
-            
+
             except requests.exceptions.Timeout:
                 self.log(f"Timeout (attempt {attempt + 1}/{max_retries})", "WARN")
                 if attempt < max_retries - 1:
                     time.sleep(2)
                     continue
-            
+
+            except requests.exceptions.ConnectionError as e:
+                error_str = str(e)
+                if 'WRONG_VERSION_NUMBER' in error_str or 'SSLError' in error_str:
+                    self.log(f"Connection SSL error on {url} - may need VPN/internal network access "
+                             f"(attempt {attempt + 1}/{max_retries})", "WARN")
+                else:
+                    self.log(f"Connection error on {url}: {error_str} (attempt {attempt + 1}/{max_retries})", "WARN")
+                if attempt < max_retries - 1:
+                    time.sleep(2)
+                    continue
+
             except Exception as e:
                 self.log(f"Request error: {str(e)}", "WARN")
                 if attempt < max_retries - 1:
                     time.sleep(2)
                     continue
-        
+
         return None
     
     def detect_waf_protection(self, url):
@@ -2240,9 +2325,15 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.15 - UPDATED December 2025',
+        description='React2Shell Scanner v2.16 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.16:
+  - Added --log-file option to capture all console output to file
+  - Added --ca-cert option for custom CA certificates (corporate/internal domains)
+  - Enhanced SSL error handling with specific diagnostic messages
+  - Better guidance for WRONG_VERSION_NUMBER, CERTIFICATE_VERIFY_FAILED errors
+
 UPDATES in v2.15:
   - Server Reference Manifest analysis (exposes callable server functions)
   - Client/Server boundary violation detection (missing "use client" directives)
@@ -2296,8 +2387,11 @@ Examples:
   # Basic scan with rotating proxy (RECOMMENDED - easier)
   python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://user:pass@p.webshare.io:80"
 
-  # Verbose scan with rotating proxy
-  python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://user:pass@p.webshare.io:80" -v -o results.json
+  # Verbose scan with rotating proxy and logging to file
+  python3 react_scanner_proxy.py -f targets.txt --proxy-url "http://user:pass@p.webshare.io:80" -v -o results.json --log-file scan.log
+
+  # Scan internal/corporate domains with custom CA certificate
+  python3 react_scanner_proxy.py -f internal_targets.txt --ca-cert /path/to/corporate-ca.pem --log-file audit.log
 
   # Using proxy list (alternative)
   python3 react_scanner_proxy.py -f targets.txt --proxy-file proxies.txt -v -o results.json
@@ -2339,17 +2433,30 @@ Examples:
     # Security options
     parser.add_argument('--verify-ssl', action='store_true',
                        help='Enable SSL certificate verification (more secure, may cause connection issues)')
+    parser.add_argument('--ca-cert',
+                       help='Path to custom CA certificate bundle (PEM file) for internal/corporate domains')
+
+    # Logging options
+    parser.add_argument('--log-file',
+                       help='Log all output to file (appends to existing file)')
 
     parser.add_argument('-v', '--verbose', action='store_true',
                        help='Verbose output')
-    
+
     args = parser.parse_args()
+
+    # Set up logging to file if requested
+    log_writer = None
+    if args.log_file:
+        log_writer = LogWriter(args.log_file)
+        sys.stdout = log_writer
+        print(f"[+] Logging to file: {args.log_file}")
     
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.15 - UPDATED December 2025      ║
-║  11 New Detection Methods • Enhanced Confidence Scoring      ║
+║       React2Shell Scanner v2.16 - UPDATED December 2025      ║
+║  File Logging • Custom CA Certs • Enhanced SSL Diagnostics   ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
     
@@ -2398,8 +2505,16 @@ Examples:
         delay=args.delay,
         random_delay=not args.no_random_delay,
         proxy_manager=proxy_manager,
-        verify_ssl=args.verify_ssl
+        verify_ssl=args.verify_ssl,
+        ca_cert=args.ca_cert
     )
+
+    # Show CA cert status
+    if args.ca_cert:
+        if os.path.exists(args.ca_cert):
+            print(f"[+] Using custom CA certificate: {args.ca_cert}")
+        else:
+            print(f"[!] Warning: CA certificate file not found: {args.ca_cert}")
     
     # Scan targets
     start_time = datetime.now()
@@ -2460,6 +2575,12 @@ Examples:
     
     print(f"\n[✓] Scan completed at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("\n[!] URGENT: Submit findings immediately due to active exploitation")
+
+    # Clean up log file
+    if log_writer:
+        log_writer.close()
+        sys.stdout = log_writer.terminal
+        print(f"\n[+] Log saved to: {args.log_file}")
 
 
 if __name__ == '__main__':
