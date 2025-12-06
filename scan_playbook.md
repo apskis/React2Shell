@@ -56,15 +56,17 @@ echo $PROXY
 ### Full Attack Surface Scan (Recommended)
 
 ```bash
-# 1. Set your proxy (if not in .bashrc)
+# 1. Set your proxy (add to ~/.bashrc for persistence)
 export PROXY="http://username:password@p.webshare.io:80"
 
 # 2. Create domains file
-echo "example.com" > domains.txt
+echo "illumina.com" > domains.txt
 
-# 3. Run full scan
-./fast_scan.sh domains.txt mycompany
+# 3. Run full attack surface scan
+./fast_scan.sh domains.txt illumina-scan
 ```
+
+This runs the complete pipeline with all traffic proxied through Webshare.
 
 This runs the complete 4-stage pipeline:
 1. **Subfinder** → Subdomain enumeration (via proxy)
@@ -194,16 +196,26 @@ echo $PROXY            # Should show your proxy URL
 
 ### Full Attack Surface Recon (Recommended)
 
+**Step 1: Set your proxy (add to ~/.bashrc for persistence)**
 ```bash
-# Set proxy first
 export PROXY="http://username:password@p.webshare.io:80"
-
-# Run full scan
-./fast_scan.sh domains.txt output-prefix
-
-# With custom options
-./fast_scan.sh domains.txt output-prefix -t 100 -o ./results
 ```
+
+**Step 2: Create domains file**
+```bash
+echo "illumina.com" > domains.txt
+```
+
+**Step 3: Run full attack surface scan**
+```bash
+./fast_scan.sh domains.txt illumina-scan
+```
+
+This runs the complete pipeline with all traffic proxied through Webshare:
+- Subdomain enumeration (subfinder)
+- Tech detection and filtering (httpx -tech-detect with jq)
+- Vulnerability scanning (react_scanner_proxy.py)
+- Report generation (analyze_results.py)
 
 ### Direct Script Usage
 
@@ -233,17 +245,21 @@ python3 analyze_results.py -i results.json -o reports/ --confidence high
 
 ### fast_scan.sh
 ```
-Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX [OPTIONS]
+Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX
 
 Arguments:
   DOMAINS_FILE     Root domains file (one domain per line)
-  OUTPUT_PREFIX    Prefix for output files (e.g., 'google-ai')
+  OUTPUT_PREFIX    Prefix for output files (e.g., 'illumina-scan')
 
-Options:
-  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)
-  -t, --threads N  Number of threads (default: 50)
-  -o, --output DIR Output directory (default: results)
-  -h, --help       Show help
+Environment Variables:
+  PROXY            Proxy URL (e.g., http://user:pass@p.webshare.io:80)
+                   Set this before running: export PROXY="..."
+
+What it does:
+  1. Checks dependencies (subfinder, httpx, jq, Python scripts)
+  2. Runs scan_program.sh internally with PROXY env var
+  3. Complete pipeline: subfinder → httpx -tech-detect → jq → scanner → reports
+  4. All traffic automatically proxied through PROXY environment variable
 ```
 
 ### scan_program.sh
@@ -288,22 +304,24 @@ screen -S react-scan
 
 # 2. Activate environment
 source venv/bin/activate
+
+# 3. Set PROXY (if not in .bashrc)
 export PROXY="http://username:password@p.webshare.io:80"
 
-# 3. Create domains file
-nano domains.txt
+# 4. Create domains file
+echo "target.com" > domains.txt
 
-# 4. Run scan
-./fast_scan.sh domains.txt mycompany
+# 5. Run scan
+./fast_scan.sh domains.txt target-scan
 
-# 5. Detach from screen (scan continues in background)
+# 6. Detach from screen (scan continues in background)
 # Press: Ctrl+A, then D
 
-# 6. Reattach later
+# 7. Reattach later
 screen -r react-scan
 
-# 7. View results
-ls results/mycompany_*
+# 8. View results
+ls results/target-scan_*
 ```
 
 ### Pipeline Flow
