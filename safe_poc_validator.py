@@ -2,7 +2,7 @@
 """
 Safe React2Shell PoC Validator - For bug bounty submission evidence
 
-Version: v2.15
+Version: v2.16
 Updated: December 2025
 """
 
@@ -12,6 +12,7 @@ import argparse
 import time
 import secrets
 import urllib3
+import os
 from datetime import datetime
 import socket
 
@@ -217,9 +218,12 @@ def main():
     
     args = parser.parse_args()
     
+    # Use PROXY environment variable if --proxy not provided
+    proxy = args.proxy or os.environ.get('PROXY')
+    
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║           Safe React2Shell PoC Validator v2.15               ║
+║           Safe React2Shell PoC Validator v2.16               ║
 ║                  UPDATED: December 5, 2025                   ║
 ╚═══════════════════════════════════════════════════════════════╝
 
@@ -228,7 +232,7 @@ def main():
 [!] This validator performs SAFE, read-only tests only
     """)
     
-    results = safe_validation(args.url, args.callback, args.proxy)
+    results = safe_validation(args.url, args.callback, proxy)
     
     # Summary
     vulnerable_endpoints = [e for e in results['endpoints'] if e['vulnerable']]
