@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.12
+**Version:** v2.13
 
 **Framework Coverage:**
 - Next.js (primary target)
@@ -87,7 +87,11 @@ export PROXY="http://username:password@p.webshare.io:80"
 echo "illumina.com" > domains.txt
 
 # 3. Run full attack surface scan
+# Default depth: 1 (x.example.com)
 ./fast_scan.sh domains.txt illumina-scan
+
+# Or with custom depth (2 = x.y.example.com, 3 = x.y.z.example.com, etc.)
+./fast_scan.sh domains.txt illumina-scan -d 2
 ```
 
 This runs the complete pipeline with all traffic proxied through Webshare.
@@ -308,15 +312,35 @@ python3 analyze_results.py -i results.json -o reports/ --confidence high
 
 ### fast_scan.sh
 ```
-Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX
+Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX [OPTIONS]
 
 Arguments:
   DOMAINS_FILE     Root domains file (one domain per line)
   OUTPUT_PREFIX    Prefix for output files (e.g., 'illumina-scan')
 
+Options:
+  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)
+  -t, --threads N  Number of threads (default: 50)
+  -o, --output DIR Output directory (default: results)
+  -d, --depth N    Subdomain scanning depth (default: 1, max: 5)
+                   1 = x.example.com
+                   2 = x.y.example.com
+                   3 = x.y.z.example.com
+                   etc.
+
 Environment Variables:
   PROXY            Proxy URL (e.g., http://user:pass@p.webshare.io:80)
                    Set this before running: export PROXY="..."
+
+Examples:
+  # Default depth (1 level)
+  ./fast_scan.sh domains.txt scan-name
+
+  # Depth 2 (2 levels deep)
+  ./fast_scan.sh domains.txt scan-name -d 2
+
+  # Depth 3 with custom output
+  ./fast_scan.sh domains.txt scan-name -d 3 -o ./scans
 
 What it does:
   1. Checks dependencies (subfinder, httpx, jq, Python scripts)
@@ -340,6 +364,8 @@ Proxy (one required):
 Options:
   -t, --threads NUM    Number of threads (default: 50)
   -o, --output DIR     Output directory (default: .)
+  --depth N            Subdomain scanning depth (default: 1, max: 5)
+                       1 = x.example.com, 2 = x.y.example.com, etc.
 ```
 
 ### react_scanner_proxy.py

@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.12
+# Version: v2.13
 #
 
 set -e
@@ -29,7 +29,7 @@ print_banner() {
 
 # Print usage
 usage() {
-    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL]"
+    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL] [OPTIONS]"
     echo ""
     echo "Arguments:"
     echo "  DOMAINS_FILE     Root domains file (one domain per line)"
@@ -39,6 +39,8 @@ usage() {
     echo "  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)"
     echo "  -t, --threads N  Number of threads (default: 50)"
     echo "  -o, --output DIR Output directory (default: results)"
+    echo "  -d, --depth N    Subdomain scanning depth (default: 1, max: 5)"
+    echo "                   1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -h, --help       Show this help message"
     echo ""
     echo "Proxy Setup (REQUIRED - choose one):"
@@ -50,12 +52,15 @@ usage() {
     echo "    $0 domains.txt mycompany -p \"http://user:pass@p.webshare.io:80\""
     echo ""
     echo "Examples:"
-    echo "  # Scan Google assets"
+    echo "  # Scan Google assets (default depth: 1)"
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 google_domains.txt google-ai"
     echo ""
-    echo "  # Scan with custom output directory"
-    echo "  $0 company_domains.txt company-scan -o ./scans"
+    echo "  # Scan with depth 2 (x.y.example.com)"
+    echo "  $0 domains.txt scan-name -d 2"
+    echo ""
+    echo "  # Scan with depth 3 and custom output directory"
+    echo "  $0 company_domains.txt company-scan -d 3 -o ./scans"
     echo ""
     echo "Pipeline:"
     echo "  [1/4] Subfinder     → Subdomain enumeration (via proxy)"
@@ -68,6 +73,7 @@ usage() {
 # Default values
 THREADS=50
 OUTPUT_DIR="results"
+DEPTH=1
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -93,6 +99,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         -o|--output)
             OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        -d|--depth)
+            DEPTH="$2"
+            # Validate depth (1-5)
+            if ! [[ "$DEPTH" =~ ^[1-5]$ ]]; then
+                echo -e "${RED}Error: Depth must be between 1 and 5${NC}"
+                exit 1
+            fi
             shift 2
             ;;
         -h|--help)
@@ -190,4 +205,5 @@ mkdir -p "$OUTPUT_DIR"
     -d "$DOMAINS_FILE" \
     -p "$PROXY_URL" \
     -t "$THREADS" \
-    -o "$OUTPUT_DIR"
+    -o "$OUTPUT_DIR" \
+    --depth "$DEPTH"

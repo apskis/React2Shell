@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning
 #
-# Version: v2.12
+# Version: v2.13
 #
 
 set -e
@@ -33,6 +33,8 @@ usage() {
     echo "Options:"
     echo "  -t, --threads NUM      Number of threads (default: 50)"
     echo "  -o, --output DIR       Output directory (default: current directory)"
+    echo "  --depth N              Subdomain scanning depth (default: 1, max: 5)"
+    echo "                         1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -h, --help             Show this help message"
     echo ""
     echo "Example:"
@@ -44,6 +46,7 @@ usage() {
 # Default values
 THREADS=50
 OUTPUT_DIR="."
+DEPTH=1
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -66,6 +69,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         -o|--output)
             OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --depth)
+            DEPTH="$2"
+            # Validate depth (1-5)
+            if ! [[ "$DEPTH" =~ ^[1-5]$ ]]; then
+                echo -e "${RED}Error: Depth must be between 1 and 5${NC}"
+                exit 1
+            fi
             shift 2
             ;;
         -h|--help)
@@ -134,7 +146,7 @@ MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║        Attack Surface Scanner v2.12 - Tech Detection Mode     ║"
+echo "║        Attack Surface Scanner v2.13 - Tech Detection Mode     ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -151,7 +163,12 @@ echo ""
 
 # Step 1: Subdomain enumeration (with proxy)
 echo -e "${YELLOW}[1/4] Finding subdomains with Subfinder...${NC}"
-subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -o "$SUBS_FILE" -silent 2>/dev/null
+if [[ $DEPTH -gt 1 ]]; then
+    echo -e "      ${CYAN}Using recursive mode with depth: $DEPTH${NC}"
+    subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -recursive -max-depth "$DEPTH" -o "$SUBS_FILE" -silent 2>/dev/null
+else
+    subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -o "$SUBS_FILE" -silent 2>/dev/null
+fi
 
 if [[ -f "$SUBS_FILE" && -s "$SUBS_FILE" ]]; then
     SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")

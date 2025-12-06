@@ -4,8 +4,14 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.12
+Version: v2.13
 Updated: December 2025
+
+v2.13 Changes:
+- Added subdomain scanning depth control (-d/--depth parameter)
+- Supports depth levels 1-5 (1 = x.example.com, 2 = x.y.example.com, etc.)
+- Uses subfinder -recursive -max-depth for deeper enumeration
+- Updated fast_scan.sh and scan_program.sh with depth parameter
 
 v2.12 Changes:
 - Increased default timeout to 15 seconds (from 10) for better proxy compatibility
@@ -881,9 +887,12 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.12 - UPDATED December 2025',
+        description='React2Shell Scanner v2.13 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.13:
+  - Added subdomain scanning depth control (-d/--depth 1-5)
+  - Supports recursive subdomain enumeration with configurable depth
 UPDATES in v2.12:
   - Increased default timeout to 15 seconds for better proxy compatibility
   - Enhanced troubleshooting documentation for timeouts and sudo/PROXY issues
@@ -972,8 +981,8 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.12 - UPDATED December 2025     ║
-║   Enhanced Framework Detection • Improved Timeouts • WAF      ║
+║       React2Shell Scanner v2.13 - UPDATED December 2025     ║
+║   Depth Control • Enhanced Framework Detection • Timeouts    ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
     
