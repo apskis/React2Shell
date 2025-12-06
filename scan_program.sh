@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning
 #
-# Version: v2.15
+# Version: v2.16
 #
 
 set -e
@@ -35,6 +35,8 @@ usage() {
     echo "  -o, --output DIR       Output directory (default: current directory)"
     echo "  --depth N              Subdomain scanning depth (default: 1, max: 5)"
     echo "                         1 = x.example.com, 2 = x.y.example.com, etc."
+    echo "  -l, --log              Enable logging to file (auto-named based on scan)"
+    echo "  --ca-cert FILE         Custom CA certificate for internal domains"
     echo "  -h, --help             Show this help message"
     echo ""
     echo "Example:"
@@ -47,6 +49,8 @@ usage() {
 THREADS=50
 OUTPUT_DIR="."
 DEPTH=1
+ENABLE_LOG=false
+CA_CERT=""
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -78,6 +82,14 @@ while [[ $# -gt 0 ]]; do
                 echo -e "${RED}Error: Depth must be between 1 and 5${NC}"
                 exit 1
             fi
+            shift 2
+            ;;
+        -l|--log)
+            ENABLE_LOG=true
+            shift
+            ;;
+        --ca-cert)
+            CA_CERT="$2"
             shift 2
             ;;
         -h|--help)
@@ -220,14 +232,31 @@ echo ""
 
 VULNERABLE_COUNT=0
 if [[ $REACT_COUNT -gt 0 ]]; then
-    python3 react_scanner_proxy.py \
-        -f "$REACT_FILE" \
-        --proxy "$PROXY_URL" \
-        -v \
-        -o "$RESULTS_FILE" \
-        -t 10 \
-        --timeout 15 \
-        --delay 1.0
+    # Build scanner command with optional arguments
+    SCANNER_CMD=(python3 react_scanner_proxy.py
+        -f "$REACT_FILE"
+        --proxy "$PROXY_URL"
+        -v
+        -o "$RESULTS_FILE"
+        -t 10
+        --timeout 15
+        --delay 1.0)
+
+    # Add log file if logging enabled
+    if [[ "$ENABLE_LOG" == "true" ]]; then
+        LOG_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_scan_$(date +%Y%m%d_%H%M%S).log"
+        SCANNER_CMD+=(--log-file "$LOG_FILE")
+        echo -e "    ${CYAN}Logging to: $LOG_FILE${NC}"
+    fi
+
+    # Add CA cert if specified
+    if [[ -n "$CA_CERT" ]]; then
+        SCANNER_CMD+=(--ca-cert "$CA_CERT")
+        echo -e "    ${CYAN}Using CA cert: $CA_CERT${NC}"
+    fi
+
+    # Run the scanner
+    "${SCANNER_CMD[@]}"
 
     # Count vulnerable sites
     if [[ -f "$RESULTS_FILE" ]]; then

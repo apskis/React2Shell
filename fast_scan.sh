@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.15
+# Version: v2.16
 #
 
 set -e
@@ -41,6 +41,8 @@ usage() {
     echo "  -o, --output DIR Output directory (default: results)"
     echo "  -d, --depth N    Subdomain scanning depth (default: 1, max: 5)"
     echo "                   1 = x.example.com, 2 = x.y.example.com, etc."
+    echo "  -l, --log        Enable logging to file (saves all output)"
+    echo "  --ca-cert FILE   Custom CA certificate for internal domains"
     echo "  -h, --help       Show this help message"
     echo ""
     echo "Proxy Setup (REQUIRED - choose one):"
@@ -74,6 +76,8 @@ usage() {
 THREADS=50
 OUTPUT_DIR="results"
 DEPTH=1
+ENABLE_LOG=false
+CA_CERT=""
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -108,6 +112,14 @@ while [[ $# -gt 0 ]]; do
                 echo -e "${RED}Error: Depth must be between 1 and 5${NC}"
                 exit 1
             fi
+            shift 2
+            ;;
+        -l|--log)
+            ENABLE_LOG=true
+            shift
+            ;;
+        --ca-cert)
+            CA_CERT="$2"
             shift 2
             ;;
         -h|--help)
@@ -199,11 +211,26 @@ check_deps
 # Create output directory
 mkdir -p "$OUTPUT_DIR"
 
+# Build scan command with optional arguments
+SCAN_CMD=(./scan_program.sh
+    -n "$OUTPUT_PREFIX"
+    -d "$DOMAINS_FILE"
+    -p "$PROXY_URL"
+    -t "$THREADS"
+    -o "$OUTPUT_DIR"
+    --depth "$DEPTH")
+
+# Add logging if enabled
+if [[ "$ENABLE_LOG" == "true" ]]; then
+    SCAN_CMD+=(-l)
+    echo -e "[*] Logging: ${GREEN}enabled${NC}"
+fi
+
+# Add CA cert if specified
+if [[ -n "$CA_CERT" ]]; then
+    SCAN_CMD+=(--ca-cert "$CA_CERT")
+    echo -e "[*] CA Cert: ${CYAN}$CA_CERT${NC}"
+fi
+
 # Run the full scan pipeline
-./scan_program.sh \
-    -n "$OUTPUT_PREFIX" \
-    -d "$DOMAINS_FILE" \
-    -p "$PROXY_URL" \
-    -t "$THREADS" \
-    -o "$OUTPUT_DIR" \
-    --depth "$DEPTH"
+"${SCAN_CMD[@]}"
