@@ -4,7 +4,7 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.8
+Version: v2.9
 Updated: December 2025
 """
 
@@ -744,22 +744,28 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.5 - UPDATED Dec 5, 2025',
+        description='React2Shell Scanner v2.9 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.9:
+  - Replaced emojis with ANSI color-coded labels (bash-friendly)
+  - Added version banners to all Python scripts
+  - Streamlined PoC framework (math + callback only)
+  - Updated playbooks with chmod reminders
+UPDATES in v2.8:
+  - ANSI color labels for terminal compatibility
+  - Standardized version banners
 UPDATES in v2.5:
   - Updated Playbook with latest Go 1.24.11 installation
-  - Added comprehensive installation guide (Git, Python, pip, Go, PATH)
-  - Enhanced setup instructions and verification steps
+  - Added comprehensive installation guide
+  - Enhanced setup instructions
 UPDATES in v2.2:
   - Added --proxy option for simpler proxy setup
   - Enhanced Playbook.md with tech-detect workflows
-  - Merged quick_start_guide.md content
 UPDATES in v2.1:
   - WAF detection (Cloudflare, AWS, Google Cloud)
   - Flight protocol verification
   - React 19.x specific detection
-  - Threat context included
 
 Examples:
   # Basic scan with rotating proxy (RECOMMENDED - easier)
@@ -817,7 +823,7 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.5 - UPDATED Dec 5, 2025        ║
+║       React2Shell Scanner v2.9 - UPDATED December 2025      ║
 ║     WAF Detection • Flight Protocol • Active Exploitation    ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
