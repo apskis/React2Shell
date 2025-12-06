@@ -205,6 +205,22 @@ ls -l *.py *.sh | grep -E "^-rwx"
 
 **Note:** This is also included in Step 8 above, but make sure it's done before running scans.
 
+### 2. Update Repository (When Pulling Changes)
+
+**Run these commands on your VPS every time you need to pull and update the branch:**
+```bash
+# Fetch latest changes from remote
+git fetch origin
+
+# Reset to match remote main branch (discards local changes)
+git reset --hard origin/main
+
+# Clean untracked files and directories
+git clean -fd
+```
+
+**Warning:** `git reset --hard` will discard any local changes. Make sure you've committed or backed up any important local modifications before running this.
+
 ---
 
 ## Usage
