@@ -4,8 +4,14 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.10
+Version: v2.11
 Updated: December 2025
+
+v2.11 Changes:
+- Enhanced framework detection: Added React Router RSC, Vite RSC plugin, Parcel RSC plugin, RedwoodSDK, Waku
+- Added detection for react-server-dom-parcel and react-server-dom-turbopack (in addition to webpack)
+- Framework-specific detection in JS bundle analysis
+- Updated jq filter to catch all vulnerable RSC frameworks
 
 v2.10 Changes:
 - Added scan_analysis field showing what was checked
@@ -869,9 +875,13 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.10 - UPDATED December 2025',
+        description='React2Shell Scanner v2.11 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.11:
+  - Enhanced framework detection: React Router RSC, Vite RSC, Parcel RSC, RedwoodSDK, Waku
+  - Added detection for react-server-dom-parcel and react-server-dom-turbopack
+  - Framework-specific signatures in JS bundle analysis
 UPDATES in v2.10:
   - Added scan_analysis field showing what was checked (JS bundles, endpoints)
   - Added assessment_reason explaining vulnerability determination
@@ -953,8 +963,8 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.10 - UPDATED December 2025     ║
-║   WAF Detection • Flight Protocol • Detailed Assessment      ║
+║       React2Shell Scanner v2.11 - UPDATED December 2025     ║
+║   Enhanced Framework Detection • WAF • Flight Protocol       ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
     
