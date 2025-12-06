@@ -4,8 +4,22 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.14
+Version: v2.15
 Updated: December 2025
+
+v2.15 Changes:
+- Server Reference Manifest analysis (exposes callable server functions)
+- Client/Server boundary violation detection (missing "use client" directives)
+- Dynamic server function detection (dynamicFn, eval, Function with server code)
+- Error message disclosure testing (malformed payloads to leak version info)
+- Webpack module boundary analysis (module IDs, server:: function refs)
+- Next.js route handler detection (/api/rsc, /api/invoke, webhooks)
+- Client-side RSC call detection (unsafe fetch patterns)
+- Source map exposure analysis (.js.map files)
+- Build forensics extraction (timestamps, hashes)
+- Experimental features detection (experimental.serverActions)
+- Indirect RSC invocation detection (tRPC, GraphQL, webhooks)
+- Updated confidence scoring with 11 new factors
 
 v2.14 Changes:
 - Enhanced vulnerability detection with confidence scoring system (0-100)
@@ -1044,8 +1058,668 @@ class ReactScanner:
 
         return bypass_results
 
+    # ============================================================
+    # v2.15 NEW DETECTION METHODS (11 additional detection techniques)
+    # ============================================================
+
+    def analyze_server_reference_manifest(self, url):
+        """
+        #1: Analyze server-reference-manifest.json for RSC function mapping
+        This file maps client component IDs to server function implementations
+        HIGH PRIORITY - This is the exploitation blueprint
+        """
+        manifest_result = {
+            'found': False,
+            'function_count': 0,
+            'exposed_functions': [],
+            'dangerous_patterns': [],
+            'source': None,
+        }
+
+        manifest_urls = [
+            '/_next/static/server-reference-manifest.json',
+            '/.next/server-reference-manifest.json',
+            '/server-reference-manifest.json',
+            '/_next/static/chunks/server-reference-manifest.json',
+        ]
+
+        for manifest_url in manifest_urls:
+            test_url = urljoin(url, manifest_url)
+            response = self.make_request(test_url)
+
+            if not response or response.status_code != 200:
+                continue
+
+            try:
+                manifest = json.loads(response.text)
+                manifest_result['found'] = True
+                manifest_result['source'] = manifest_url
+
+                # Count and extract function references
+                if isinstance(manifest, dict):
+                    # Handle different manifest formats
+                    chunks = manifest.get('chunks', {})
+                    if chunks:
+                        manifest_result['function_count'] = len(chunks)
+
+                    # Extract exposed function IDs
+                    for key in list(manifest.keys())[:10]:
+                        if key not in ['chunks', 'version']:
+                            manifest_result['exposed_functions'].append(key)
+
+                    # Look for dangerous patterns in function data
+                    manifest_str = json.dumps(manifest).lower()
+                    dangerous_keywords = ['exec', 'spawn', 'child_process', 'fs.', 'require',
+                                         'database', 'query', 'sql', 'eval', 'shell']
+                    for keyword in dangerous_keywords:
+                        if keyword in manifest_str:
+                            manifest_result['dangerous_patterns'].append(keyword)
+
+                self.log(f"Server reference manifest found: {manifest_url} ({manifest_result['function_count']} functions)", "FOUND")
+                break
+
+            except json.JSONDecodeError:
+                continue
+
+        return manifest_result
+
+    def detect_client_server_boundary_violations(self, url, response):
+        """
+        #2: Detect improper client/server component boundaries
+        Missing "use client" directives can allow unauthorized server function access
+        HIGH PRIORITY
+        """
+        violations = {
+            'detected': False,
+            'missing_use_client': [],
+            'missing_use_server': [],
+            'boundary_issues': [],
+        }
+
+        try:
+            html_content = response.text
+
+            # Find JS files in components/pages/app directories
+            js_file_pattern = r'src=["\']([^"\']*(?:components|pages|app)[^"\']*\.js[^"\']*)["\']'
+            js_files = re.findall(js_file_pattern, html_content)
+
+            # Check up to 5 component files for boundary directives
+            for js_file in js_files[:5]:
+                file_url = urljoin(url, js_file)
+                file_response = self.make_request(file_url)
+
+                if not file_response or file_response.status_code != 200:
+                    continue
+
+                file_content = file_response.text
+
+                # Check if file has server-side patterns but no "use client"
+                has_server_patterns = any(pattern in file_content for pattern in
+                    ['useState', 'useEffect', 'onClick', 'onChange', 'addEventListener'])
+                has_use_client = '"use client"' in file_content or "'use client'" in file_content
+                has_use_server = '"use server"' in file_content or "'use server'" in file_content
+
+                # Server patterns without "use client" is a potential issue
+                if has_server_patterns and not has_use_client and not has_use_server:
+                    violations['detected'] = True
+                    violations['missing_use_client'].append({
+                        'file': js_file,
+                        'risk': 'Interactive component without boundary directive'
+                    })
+
+                # Mixed directives in same file
+                if has_use_client and has_use_server:
+                    violations['detected'] = True
+                    violations['boundary_issues'].append({
+                        'file': js_file,
+                        'issue': 'Mixed client/server directives in same file'
+                    })
+
+            if violations['detected']:
+                self.log(f"Client/server boundary issues found: {len(violations['missing_use_client'])} files", "FOUND")
+
+        except Exception as e:
+            self.log(f"Error checking boundaries: {str(e)}", "WARN")
+
+        return violations
+
+    def detect_dynamic_server_functions(self, url, response):
+        """
+        #3: Detect dynamically generated server functions which may bypass validation
+        HIGH PRIORITY - Dynamic generation bypasses static analysis
+        """
+        dynamic_findings = {
+            'detected': False,
+            'patterns': [],
+            'risk_level': 'none',
+        }
+
+        try:
+            html_content = response.text
+
+            # Patterns indicating dynamic server function generation
+            dynamic_patterns = {
+                r'dynamicFn\s*\(\s*function': 'Dynamic server function generation',
+                r'eval\s*\([^)]*use server': 'Eval with server directive',
+                r'Function\s*\([^)]*use server': 'Function constructor with server code',
+                r'createServerFunction\s*\(': 'Custom server function factory',
+                r'new\s+Function\s*\([^)]*action': 'Dynamic action creation',
+                r'import\s*\([^)]*\.then[^)]*action': 'Dynamic import with action',
+                r'async\s+\w+\s*=\s*\([^)]*\)\s*=>\s*\{[^}]*fetch[^}]*_next/rsc': 'Runtime RSC call generation',
+                r'\.bind\s*\([^)]*action': 'Bound action function',
+            }
+
+            for pattern, description in dynamic_patterns.items():
+                matches = re.findall(pattern, html_content, re.IGNORECASE)
+                if matches:
+                    dynamic_findings['detected'] = True
+                    dynamic_findings['patterns'].append({
+                        'type': description,
+                        'count': len(matches)
+                    })
+
+            if dynamic_findings['detected']:
+                dynamic_findings['risk_level'] = 'high' if len(dynamic_findings['patterns']) > 2 else 'medium'
+                self.log(f"Dynamic server functions detected: {len(dynamic_findings['patterns'])} patterns", "FOUND")
+
+        except Exception as e:
+            self.log(f"Error detecting dynamic functions: {str(e)}", "WARN")
+
+        return dynamic_findings
+
+    def test_error_disclosure(self, url, endpoints):
+        """
+        #4: Send malformed RSC requests to check if errors leak sensitive info
+        MEDIUM-HIGH PRIORITY - Errors often reveal configuration
+        """
+        disclosure = {
+            'tested': False,
+            'version_leaked': False,
+            'config_leaked': False,
+            'structure_leaked': False,
+            'leaked_info': [],
+        }
+
+        if not endpoints:
+            # Try default RSC endpoint
+            target = urljoin(url, '/_next/rsc')
+        else:
+            target = endpoints[0]['url']
+
+        # Malformed payloads to trigger informative errors
+        malformed_payloads = [
+            ('{"invalid": "json"', 'Invalid JSON structure'),
+            ('{"$": "invalid"}', 'Invalid Flight format'),
+            ('null', 'Null payload'),
+            ('[1, 2, 3]', 'Raw array'),
+            ('$L0', 'Incomplete lazy reference'),
+            ('undefined', 'Undefined marker'),
+        ]
+
+        for payload, description in malformed_payloads:
+            try:
+                response = self.make_request(
+                    target,
+                    method='POST',
+                    headers={
+                        'Content-Type': 'text/x-component',
+                        'RSC': '1'
+                    },
+                    data=payload
+                )
+
+                if not response:
+                    continue
+
+                disclosure['tested'] = True
+                error_text = response.text.lower()
+
+                # Check for version disclosure
+                version_patterns = ['react@19', 'react 19', 'version 19', 'react-server-dom',
+                                   'next@', '"next":', 'canary']
+                for pattern in version_patterns:
+                    if pattern in error_text:
+                        disclosure['version_leaked'] = True
+                        disclosure['leaked_info'].append({
+                            'type': 'version',
+                            'trigger': description,
+                            'pattern': pattern
+                        })
+                        break
+
+                # Check for config disclosure
+                config_patterns = ['config', 'manifest', 'server function', 'serveractions',
+                                  'experimental', 'webpack']
+                for pattern in config_patterns:
+                    if pattern in error_text:
+                        disclosure['config_leaked'] = True
+                        if not any(l.get('pattern') == pattern for l in disclosure['leaked_info']):
+                            disclosure['leaked_info'].append({
+                                'type': 'config',
+                                'trigger': description,
+                                'pattern': pattern
+                            })
+                        break
+
+                # Check for structural disclosure
+                structure_patterns = ['module', 'chunk', 'factory', '__webpack', 'bundle']
+                for pattern in structure_patterns:
+                    if pattern in error_text:
+                        disclosure['structure_leaked'] = True
+                        break
+
+            except Exception as e:
+                self.log(f"Error testing disclosure: {str(e)}", "WARN")
+
+        if disclosure['version_leaked'] or disclosure['config_leaked']:
+            self.log(f"Error disclosure found: version={disclosure['version_leaked']}, config={disclosure['config_leaked']}", "FOUND")
+
+        return disclosure
+
+    def analyze_webpack_module_boundaries(self, url):
+        """
+        #5: Analyze webpack chunks to identify RSC module boundaries and function references
+        MEDIUM-HIGH PRIORITY - Reveals server function references
+        """
+        webpack_analysis = {
+            'analyzed': False,
+            'rsc_modules_found': 0,
+            'server_function_refs': [],
+            'module_ids': [],
+            'suspicious_patterns': [],
+        }
+
+        webpack_urls = [
+            '/_next/static/chunks/webpack.js',
+            '/_next/static/chunks/main.js',
+            '/_next/static/chunks/app/layout.js',
+            '/_next/static/chunks/pages/_app.js',
+        ]
+
+        for webpack_url in webpack_urls:
+            test_url = urljoin(url, webpack_url)
+            response = self.make_request(test_url)
+
+            if not response or response.status_code != 200:
+                continue
+
+            content = response.text
+            webpack_analysis['analyzed'] = True
+
+            # Find webpack module definitions
+            module_patterns = re.findall(r'__webpack_modules__\[(\d+)\]', content)
+            webpack_analysis['module_ids'].extend(module_patterns[:20])
+
+            # Find server function references
+            server_refs = re.findall(r'["\'](server::[^\'"]+)["\']', content)
+            webpack_analysis['server_function_refs'].extend(server_refs[:10])
+
+            # Count RSC-specific patterns
+            rsc_patterns = ['useActionState', 'useFormState', 'useTransition', 'useOptimistic',
+                          'startTransition', 'createServerAction']
+            for pattern in rsc_patterns:
+                if pattern in content:
+                    webpack_analysis['rsc_modules_found'] += 1
+
+            # Find suspicious patterns
+            dangerous_patterns = re.findall(
+                r'(eval\s*\(|Function\s*\(|require\s*\(["\']child_process|spawn\s*\()',
+                content
+            )
+            webpack_analysis['suspicious_patterns'].extend(dangerous_patterns[:5])
+
+        if webpack_analysis['server_function_refs']:
+            self.log(f"Webpack analysis: {len(webpack_analysis['server_function_refs'])} server refs found", "FOUND")
+
+        return webpack_analysis
+
+    def detect_route_handlers(self, url):
+        """
+        #6: Detect Next.js route handlers that may expose RSC functionality
+        MEDIUM PRIORITY - Custom handlers may have weaker validation
+        """
+        handlers = {
+            'found': False,
+            'endpoints': [],
+            'rsc_wrappers': [],
+        }
+
+        # Route handler patterns to check
+        handler_paths = [
+            '/api/rsc',
+            '/api/actions',
+            '/api/functions',
+            '/api/execute',
+            '/api/invoke',
+            '/api/call',
+            '/api/run',
+            '/api/revalidate',
+            '/api/cache',
+            '/api/webhook',
+            '/api/data',
+            '/api/query',
+            '/api/graphql',
+            '/api/trpc',
+        ]
+
+        for handler_path in handler_paths:
+            test_url = urljoin(url, handler_path)
+            response = self.make_request(
+                test_url,
+                method='POST',
+                headers={'Content-Type': 'application/json'},
+                data='{"test": true}'
+            )
+
+            if not response or response.status_code == 404:
+                continue
+
+            handlers['found'] = True
+            response_text = response.text.lower()
+
+            # Check if it uses RSC internally
+            uses_rsc = any(marker in response_text for marker in
+                         ['flight', 'rsc', 'react-server', 'serializable', 'action'])
+
+            handlers['endpoints'].append({
+                'path': handler_path,
+                'status': response.status_code,
+                'method': 'POST',
+                'likely_uses_rsc': uses_rsc
+            })
+
+            if uses_rsc:
+                handlers['rsc_wrappers'].append(handler_path)
+
+        if handlers['rsc_wrappers']:
+            self.log(f"Route handlers wrapping RSC: {len(handlers['rsc_wrappers'])} found", "FOUND")
+
+        return handlers
+
+    def detect_client_rsc_calls(self, url, response):
+        """
+        #7: Detect client-side JavaScript making RSC calls
+        MEDIUM PRIORITY - Indicates improper separation of concerns
+        """
+        client_calls = {
+            'detected': False,
+            'patterns': [],
+            'unsafe_fetches': [],
+        }
+
+        try:
+            html_content = response.text
+
+            # Patterns indicating unsafe client-side RSC calls
+            unsafe_patterns = {
+                r'fetch\s*\(\s*["\']/?_next/rsc': 'Direct RSC endpoint fetch',
+                r'fetch\s*\([^)]*text/x-component': 'Flight protocol fetch from client',
+                r'fetch\s*\([^)]*RSC["\']?\s*:\s*["\']?1': 'RSC header in client fetch',
+                r'XMLHttpRequest[^}]*_next/rsc': 'XHR to RSC endpoint',
+                r'axios[^}]*_next/rsc': 'Axios call to RSC',
+                r'createFromFetch\s*\(': 'Flight deserialization on client',
+                r'decodeReply\s*\(': 'Reply decoding on client',
+                r'\$\s*\.\s*(?:ajax|post|get)[^}]*_next': 'jQuery call to Next.js endpoint',
+            }
+
+            for pattern, description in unsafe_patterns.items():
+                matches = re.findall(pattern, html_content, re.IGNORECASE)
+                if matches:
+                    client_calls['detected'] = True
+                    client_calls['patterns'].append({
+                        'type': description,
+                        'count': len(matches)
+                    })
+
+            # Find direct fetch calls to RSC endpoints
+            fetch_pattern = r'fetch\s*\(\s*["\']([^"\']*(?:rsc|action|_next)[^"\']*)["\']'
+            fetches = re.findall(fetch_pattern, html_content, re.IGNORECASE)
+            client_calls['unsafe_fetches'] = fetches[:5]
+
+            if client_calls['detected']:
+                self.log(f"Client-side RSC calls detected: {len(client_calls['patterns'])} patterns", "FOUND")
+
+        except Exception as e:
+            self.log(f"Error detecting client RSC calls: {str(e)}", "WARN")
+
+        return client_calls
+
+    def analyze_source_maps(self, url, response):
+        """
+        #8: Check for exposed source maps that reveal source code and function names
+        MEDIUM PRIORITY - Source maps expose internal structure
+        """
+        sourcemaps = {
+            'exposed': False,
+            'files_found': [],
+            'rsc_sources': [],
+            'server_directives_exposed': False,
+        }
+
+        try:
+            # Find JS files from the page
+            js_pattern = r'src=["\']([^"\']*\.js)["\']'
+            js_files = re.findall(js_pattern, response.text)
+
+            # Check for corresponding .map files
+            for js_file in js_files[:10]:
+                map_url = urljoin(url, js_file + '.map')
+                map_response = self.make_request(map_url)
+
+                if not map_response or map_response.status_code != 200:
+                    continue
+
+                try:
+                    source_map = json.loads(map_response.text)
+                    sourcemaps['exposed'] = True
+                    sourcemaps['files_found'].append(js_file + '.map')
+
+                    # Check for RSC-related sources
+                    sources = source_map.get('sources', [])
+                    for source in sources:
+                        if any(x in source.lower() for x in ['server', 'action', 'rsc', 'api/']):
+                            sourcemaps['rsc_sources'].append(source)
+
+                    # Check for server directives in source content
+                    source_content = source_map.get('sourcesContent', [])
+                    for content in source_content:
+                        if content and ('use server' in str(content)):
+                            sourcemaps['server_directives_exposed'] = True
+                            break
+
+                except json.JSONDecodeError:
+                    continue
+
+            if sourcemaps['exposed']:
+                self.log(f"Source maps exposed: {len(sourcemaps['files_found'])} files", "FOUND")
+
+        except Exception as e:
+            self.log(f"Error analyzing source maps: {str(e)}", "WARN")
+
+        return sourcemaps
+
+    def extract_build_forensics(self, url, response):
+        """
+        #9: Extract build timestamps and version info from artifacts
+        MEDIUM PRIORITY - Helps estimate vulnerability window
+        """
+        forensics = {
+            'extracted': False,
+            'build_hashes': [],
+            'timestamps': [],
+            'next_version': None,
+            'build_id': None,
+        }
+
+        try:
+            html_content = response.text
+
+            # Extract content hashes from chunk filenames
+            hash_pattern = r'_next/static/chunks/([a-f0-9]{8,})'
+            hashes = re.findall(hash_pattern, html_content)
+            forensics['build_hashes'] = list(set(hashes))[:5]
+
+            # Extract timestamps
+            timestamp_pattern = r'(?:build|dist|static)/(\d{10,13})'
+            timestamps = re.findall(timestamp_pattern, html_content)
+            forensics['timestamps'] = timestamps[:3]
+
+            # Try to get BUILD_ID
+            build_id_url = urljoin(url, '/_next/BUILD_ID')
+            build_response = self.make_request(build_id_url)
+            if build_response and build_response.status_code == 200:
+                forensics['build_id'] = build_response.text.strip()[:50]
+                forensics['extracted'] = True
+
+            # Try to extract Next.js version from chunks
+            for js_url in ['/_next/static/chunks/main.js', '/_next/static/chunks/webpack.js']:
+                js_response = self.make_request(urljoin(url, js_url))
+                if js_response and js_response.status_code == 200:
+                    version_match = re.search(r'"next":\s*"([0-9.]+)"', js_response.text)
+                    if version_match:
+                        forensics['next_version'] = version_match.group(1)
+                        forensics['extracted'] = True
+                        break
+
+            if forensics['build_hashes']:
+                forensics['extracted'] = True
+
+        except Exception as e:
+            self.log(f"Error extracting forensics: {str(e)}", "WARN")
+
+        return forensics
+
+    def detect_experimental_features(self, url):
+        """
+        #10: Detect experimental Next.js features which may have weaker security
+        MEDIUM PRIORITY - Experimental features bypass validation
+        """
+        experimental = {
+            'detected': False,
+            'features': [],
+            'config_exposed': False,
+        }
+
+        # Try to access config files
+        config_urls = [
+            '/next.config.js',
+            '/next.config.mjs',
+            '/.next/config.json',
+            '/.next/required-server-files.json',
+        ]
+
+        for config_url in config_urls:
+            test_url = urljoin(url, config_url)
+            response = self.make_request(test_url)
+
+            if not response or response.status_code != 200:
+                continue
+
+            content = response.text
+            experimental['config_exposed'] = True
+
+            # Look for experimental features
+            experimental_patterns = {
+                r'experimental\s*:\s*\{': 'experimental block',
+                r'serverActions\s*:\s*true': 'serverActions enabled',
+                r'serverComponentsExternalPackages': 'external packages config',
+                r'dynamicIO\s*:\s*true': 'dynamicIO enabled',
+                r'ppr\s*:\s*true': 'partial prerendering',
+                r'instrumentationHook\s*:\s*true': 'instrumentation hook',
+                r'serverMinification\s*:\s*false': 'server minification disabled',
+                r'allowedOrigins': 'CORS bypass config',
+            }
+
+            for pattern, feature in experimental_patterns.items():
+                if re.search(pattern, content, re.IGNORECASE):
+                    experimental['detected'] = True
+                    experimental['features'].append(feature)
+
+        if experimental['detected']:
+            self.log(f"Experimental features detected: {', '.join(experimental['features'][:3])}", "FOUND")
+
+        return experimental
+
+    def detect_indirect_rsc_invocation(self, url, response):
+        """
+        #11: Detect indirect RSC invocation through tRPC, GraphQL, webhooks
+        MEDIUM PRIORITY - Alternative invocations may bypass validation
+        """
+        indirect = {
+            'detected': False,
+            'trpc': False,
+            'graphql': False,
+            'webhooks': False,
+            'patterns': [],
+        }
+
+        try:
+            html_content = response.text
+
+            # tRPC + RSC patterns
+            trpc_patterns = [
+                r'trpc[^}]*rsc',
+                r'createTRPCRouter[^}]*action',
+                r'@trpc/server[^}]*use server',
+                r'trpc\..*mutation',
+            ]
+            for pattern in trpc_patterns:
+                if re.search(pattern, html_content, re.IGNORECASE):
+                    indirect['detected'] = True
+                    indirect['trpc'] = True
+                    indirect['patterns'].append(f'tRPC: {pattern}')
+                    break
+
+            # GraphQL + RSC patterns
+            graphql_patterns = [
+                r'graphql[^}]*rsc',
+                r'apollo[^}]*action',
+                r'@apollo/client[^}]*use server',
+                r'mutation[^}]*_next/rsc',
+            ]
+            for pattern in graphql_patterns:
+                if re.search(pattern, html_content, re.IGNORECASE):
+                    indirect['detected'] = True
+                    indirect['graphql'] = True
+                    indirect['patterns'].append(f'GraphQL: {pattern}')
+                    break
+
+            # Webhook patterns
+            webhook_patterns = [
+                r'/api/webhook[^}]*action',
+                r'webhook[^}]*rsc',
+                r'handleWebhook[^}]*use server',
+            ]
+            for pattern in webhook_patterns:
+                if re.search(pattern, html_content, re.IGNORECASE):
+                    indirect['detected'] = True
+                    indirect['webhooks'] = True
+                    indirect['patterns'].append(f'Webhook: {pattern}')
+                    break
+
+            if indirect['detected']:
+                sources = []
+                if indirect['trpc']: sources.append('tRPC')
+                if indirect['graphql']: sources.append('GraphQL')
+                if indirect['webhooks']: sources.append('Webhooks')
+                self.log(f"Indirect RSC invocation via: {', '.join(sources)}", "FOUND")
+
+        except Exception as e:
+            self.log(f"Error detecting indirect invocation: {str(e)}", "WARN")
+
+        return indirect
+
+    # ============================================================
+    # End of v2.15 new detection methods
+    # ============================================================
+
     def calculate_confidence_score(self, js_findings, endpoints, header_indicators,
-                                   server_actions, package_info, probe_result, waf_info):
+                                   server_actions, package_info, probe_result, waf_info,
+                                   manifest_info=None, boundary_violations=None,
+                                   dynamic_functions=None, error_disclosure=None,
+                                   webpack_analysis=None, route_handlers=None,
+                                   client_rsc_calls=None, sourcemaps=None,
+                                   experimental=None, indirect=None):
         """
         Calculate numerical confidence score (Suggestion 10)
         Returns score 0-100 and confidence level
@@ -1107,6 +1781,92 @@ class ReactScanner:
             score -= 10
             factors.append(f"-10: WAF protection ({waf_info.get('waf_type')})")
 
+        # ============================================================
+        # v2.15 NEW SCORING FACTORS (11 additional detection techniques)
+        # ============================================================
+
+        # #1: Server reference manifest exposed (+20) - HIGH VALUE
+        if manifest_info and manifest_info.get('found'):
+            score += 20
+            func_count = manifest_info.get('function_count', 0)
+            factors.append(f"+20: Server reference manifest exposed ({func_count} functions)")
+            if manifest_info.get('dangerous_patterns'):
+                score += 5
+                factors.append(f"+5: Dangerous patterns in manifest ({', '.join(manifest_info['dangerous_patterns'][:2])})")
+
+        # #2: Client/server boundary violations (+10)
+        if boundary_violations and boundary_violations.get('detected'):
+            score += 10
+            violation_count = len(boundary_violations.get('missing_use_client', []))
+            factors.append(f"+10: Boundary violations ({violation_count} files)")
+
+        # #3: Dynamic server functions (+15) - HIGH RISK
+        if dynamic_functions and dynamic_functions.get('detected'):
+            if dynamic_functions.get('risk_level') == 'high':
+                score += 15
+                factors.append("+15: Dynamic server functions (HIGH RISK)")
+            else:
+                score += 10
+                factors.append("+10: Dynamic server functions detected")
+
+        # #4: Error disclosure (+8)
+        if error_disclosure and error_disclosure.get('tested'):
+            if error_disclosure.get('version_leaked'):
+                score += 8
+                factors.append("+8: Version info leaked via errors")
+            elif error_disclosure.get('config_leaked'):
+                score += 5
+                factors.append("+5: Config info leaked via errors")
+
+        # #5: Webpack module boundaries (+10)
+        if webpack_analysis and webpack_analysis.get('analyzed'):
+            if webpack_analysis.get('server_function_refs'):
+                score += 10
+                ref_count = len(webpack_analysis['server_function_refs'])
+                factors.append(f"+10: Server function refs in webpack ({ref_count})")
+            if webpack_analysis.get('suspicious_patterns'):
+                score += 5
+                factors.append("+5: Suspicious patterns in webpack")
+
+        # #6: Route handlers wrapping RSC (+8)
+        if route_handlers and route_handlers.get('rsc_wrappers'):
+            score += 8
+            wrapper_count = len(route_handlers['rsc_wrappers'])
+            factors.append(f"+8: Route handlers wrapping RSC ({wrapper_count})")
+
+        # #7: Client-side RSC calls (+5) - Lower priority
+        if client_rsc_calls and client_rsc_calls.get('detected'):
+            score += 5
+            factors.append("+5: Client-side RSC calls detected")
+
+        # #8: Source maps exposed (+8)
+        if sourcemaps and sourcemaps.get('exposed'):
+            score += 8
+            file_count = len(sourcemaps.get('files_found', []))
+            factors.append(f"+8: Source maps exposed ({file_count} files)")
+            if sourcemaps.get('server_directives_exposed'):
+                score += 5
+                factors.append("+5: Server directives in source maps")
+
+        # #10: Experimental features (+10) - Higher risk
+        if experimental and experimental.get('detected'):
+            score += 10
+            features = ', '.join(experimental.get('features', [])[:2])
+            factors.append(f"+10: Experimental features ({features})")
+
+        # #11: Indirect RSC invocation (+8)
+        if indirect and indirect.get('detected'):
+            score += 8
+            sources = []
+            if indirect.get('trpc'): sources.append('tRPC')
+            if indirect.get('graphql'): sources.append('GraphQL')
+            if indirect.get('webhooks'): sources.append('Webhooks')
+            factors.append(f"+8: Indirect RSC invocation ({', '.join(sources)})")
+
+        # ============================================================
+        # End of v2.15 scoring factors
+        # ============================================================
+
         # Cap score at 100
         score = min(score, 100)
         score = max(score, 0)
@@ -1128,7 +1888,7 @@ class ReactScanner:
         }
 
     def scan_target(self, url):
-        """Perform complete scan on a single target - v2.14 with enhanced detection"""
+        """Perform complete scan on a single target - v2.15 with 11 additional detection methods"""
         url = self.normalize_url(url)
         self.log(f"Scanning: {url}", "INFO")
 
@@ -1149,7 +1909,19 @@ class ReactScanner:
             'scan_analysis': {},
             'assessment_reason': '',
             'score_factors': [],
-            'threat_context': 'Active exploitation by Chinese APT groups (Dec 2025)'
+            'threat_context': 'Active exploitation by Chinese APT groups (Dec 2025)',
+            # v2.15 new fields
+            'server_manifest': {},
+            'boundary_violations': {},
+            'dynamic_functions': {},
+            'error_disclosure': {},
+            'webpack_analysis': {},
+            'route_handlers': {},
+            'client_rsc_calls': {},
+            'sourcemaps': {},
+            'build_forensics': {},
+            'experimental_features': {},
+            'indirect_invocation': {},
         }
 
         # Step 1: Check for WAF protection
@@ -1194,6 +1966,58 @@ class ReactScanner:
             waf_bypass = self.test_waf_bypass(url)
             result['waf_bypass'] = waf_bypass
 
+        # ============================================================
+        # v2.15 NEW DETECTION METHODS (Steps 9-19)
+        # ============================================================
+
+        # Step 9: Analyze server reference manifest
+        manifest_info = self.analyze_server_reference_manifest(url)
+        result['server_manifest'] = manifest_info
+
+        # Step 10: Detect client/server boundary violations
+        boundary_violations = self.detect_client_server_boundary_violations(url, response)
+        result['boundary_violations'] = boundary_violations
+
+        # Step 11: Detect dynamic server functions
+        dynamic_functions = self.detect_dynamic_server_functions(url, response)
+        result['dynamic_functions'] = dynamic_functions
+
+        # Step 12: Test error disclosure
+        error_disclosure = self.test_error_disclosure(url, endpoints)
+        result['error_disclosure'] = error_disclosure
+
+        # Step 13: Analyze webpack module boundaries
+        webpack_analysis = self.analyze_webpack_module_boundaries(url)
+        result['webpack_analysis'] = webpack_analysis
+
+        # Step 14: Detect route handlers
+        route_handlers = self.detect_route_handlers(url)
+        result['route_handlers'] = route_handlers
+
+        # Step 15: Detect client-side RSC calls
+        client_rsc_calls = self.detect_client_rsc_calls(url, response)
+        result['client_rsc_calls'] = client_rsc_calls
+
+        # Step 16: Analyze source maps
+        sourcemaps = self.analyze_source_maps(url, response)
+        result['sourcemaps'] = sourcemaps
+
+        # Step 17: Extract build forensics
+        build_forensics = self.extract_build_forensics(url, response)
+        result['build_forensics'] = build_forensics
+
+        # Step 18: Detect experimental features
+        experimental = self.detect_experimental_features(url)
+        result['experimental_features'] = experimental
+
+        # Step 19: Detect indirect RSC invocation
+        indirect = self.detect_indirect_rsc_invocation(url, response)
+        result['indirect_invocation'] = indirect
+
+        # ============================================================
+        # End of v2.15 new detection methods
+        # ============================================================
+
         # Build scan analysis summary
         flight_endpoints = [e for e in endpoints if e.get('flight_protocol')]
         streaming_endpoints = [e for e in endpoints if e.get('streaming')]
@@ -1210,12 +2034,34 @@ class ReactScanner:
             'server_actions_detected': server_actions.get('detected', False),
             'package_info_found': package_info.get('found', False),
             'active_probe_confirmed': probe_result.get('rsc_response', False) or probe_result.get('flight_format', False),
+            # v2.15 new analysis fields
+            'server_manifest_found': manifest_info.get('found', False),
+            'boundary_violations_detected': boundary_violations.get('detected', False),
+            'dynamic_functions_detected': dynamic_functions.get('detected', False),
+            'error_disclosure_found': error_disclosure.get('version_leaked', False) or error_disclosure.get('config_leaked', False),
+            'webpack_server_refs_found': len(webpack_analysis.get('server_function_refs', [])) > 0,
+            'route_handlers_found': route_handlers.get('found', False),
+            'client_rsc_calls_detected': client_rsc_calls.get('detected', False),
+            'sourcemaps_exposed': sourcemaps.get('exposed', False),
+            'experimental_features_detected': experimental.get('detected', False),
+            'indirect_invocation_detected': indirect.get('detected', False),
         }
 
-        # Step 9: Calculate confidence score (Suggestion 10)
+        # Step 20: Calculate confidence score (with v2.15 factors)
         score_result = self.calculate_confidence_score(
             js_findings, endpoints, header_indicators,
-            server_actions, package_info, probe_result, waf_info
+            server_actions, package_info, probe_result, waf_info,
+            # v2.15 new parameters
+            manifest_info=manifest_info,
+            boundary_violations=boundary_violations,
+            dynamic_functions=dynamic_functions,
+            error_disclosure=error_disclosure,
+            webpack_analysis=webpack_analysis,
+            route_handlers=route_handlers,
+            client_rsc_calls=client_rsc_calls,
+            sourcemaps=sourcemaps,
+            experimental=experimental,
+            indirect=indirect
         )
 
         result['confidence_score'] = score_result['score']
@@ -1394,9 +2240,23 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.14 - UPDATED December 2025',
+        description='React2Shell Scanner v2.15 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.15:
+  - Server Reference Manifest analysis (exposes callable server functions)
+  - Client/Server boundary violation detection (missing "use client" directives)
+  - Dynamic server function detection (dynamicFn, eval, Function patterns)
+  - Error message disclosure testing (malformed payloads to leak version info)
+  - Webpack module boundary analysis (module IDs, server:: function refs)
+  - Next.js route handler detection (/api/rsc, /api/invoke, webhooks)
+  - Client-side RSC call detection (unsafe fetch patterns)
+  - Source map exposure analysis (.js.map files)
+  - Build forensics extraction (timestamps, hashes)
+  - Experimental features detection (experimental.serverActions)
+  - Indirect RSC invocation detection (tRPC, GraphQL, webhooks)
+  - Updated confidence scoring with 11 new factors
+
 UPDATES in v2.13:
   - Added subdomain scanning depth control (-d/--depth 1-5)
   - Supports recursive subdomain enumeration with configurable depth
@@ -1488,8 +2348,8 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.14 - UPDATED December 2025     ║
-║  Confidence Scoring • Server Actions • Enhanced Detection    ║
+║       React2Shell Scanner v2.15 - UPDATED December 2025      ║
+║  11 New Detection Methods • Enhanced Confidence Scoring      ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
     
