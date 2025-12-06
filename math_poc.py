@@ -7,9 +7,9 @@ Version: v2.18
 Updated: December 2025
 
 v2.18 Changes:
-- Added --auth-bypass flag to test common 401 bypass techniques
+- Automatic auth bypass testing on 401/403 responses (~50 techniques)
 - Tests path manipulation, header injection, method variation
-- Automatic bypass testing when 401 encountered
+- Can be disabled with --no-auth-bypass flag
 - Reports successful bypasses for bug chain documentation
 
 v2.17 Changes:
@@ -522,9 +522,11 @@ def send_math_poc(target_url, endpoint='/_next/rsc', proxy=None, callback_url=No
             print(f"\n[\033[93mWARNING\033[0m] 401 Unauthorized - endpoint requires authentication")
             print(f"    [!] Code execution is UNLIKELY with 401 response")
             print(f"    [!] Response may just be echoing request data")
+            print(f"    [*] Auth bypass testing will run automatically...")
             result_found = False  # Override - 401 is not execution
         elif response.status_code == 403:
             print(f"\n[\033[93mWARNING\033[0m] 403 Forbidden - request was blocked (WAF?)")
+            print(f"    [*] Auth bypass testing will run automatically...")
             result_found = False
         elif response.status_code >= 500:
             print(f"\n[\033[93mWARNING\033[0m] Server error ({response.status_code}) - may indicate payload issue")
