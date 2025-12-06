@@ -6,6 +6,18 @@ Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
 **Version:** v2.10
 
+**Framework Coverage:**
+- Next.js (primary target)
+- React
+- React Server Components (RSC)
+- React Router RSC
+- Vite RSC Plugin (@vitejs/plugin-rsc)
+- Parcel RSC Plugin (@parcel/rsc)
+- RedwoodSDK (rwsdk)
+- Waku
+
+The scanner detects all vulnerable RSC frameworks identified by Wiz and other security researchers.
+
 | File | Purpose |
 |------|---------|
 | `fast_scan.sh` | Main wrapper script - full attack surface recon |
@@ -245,7 +257,11 @@ echo "illumina.com" > domains.txt
 This runs the complete pipeline with all traffic proxied through Webshare:
 - Subdomain enumeration (subfinder)
 - Tech detection and filtering (httpx -tech-detect with jq)
+  - Detects: Next.js, React, React Router RSC, Vite RSC plugin, Parcel RSC plugin, RedwoodSDK, Waku
 - Vulnerability scanning (react_scanner_proxy.py)
+  - Scans for vulnerable React 19.0.0-19.2.0 versions
+  - Detects react-server-dom-webpack, react-server-dom-parcel, react-server-dom-turbopack
+  - Identifies specific RSC frameworks in JS bundles
 - Report generation (analyze_results.py)
 
 ### Direct Script Usage
@@ -373,10 +389,11 @@ mycompany_subs.txt (subdomains)
 mycompany_httpx.json (tech detection)
     │
     ▼
-[3] jq 'select(.tech | contains("React"))'
+[3] jq filter for React/Next.js + RSC frameworks
+    │  (Next.js, React, React Router RSC, Vite RSC, Parcel RSC, RedwoodSDK, Waku)
     │
     ▼
-mycompany_react.txt (React/Next.js sites only)
+mycompany_react.txt (React/Next.js/RSC framework sites)
     │
     ▼
 [4] react_scanner_proxy.py --proxy $PROXY

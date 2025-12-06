@@ -446,7 +446,9 @@ class ReactScanner:
             'react_19_detected': False,
             'rsc_enabled': False,
             'js_bundles_analyzed': 0,
-            'js_bundles_found': 0
+            'js_bundles_found': 0,
+            'framework_detected': None,  # Track which RSC framework is detected
+            'rsc_frameworks': []  # List of detected RSC frameworks
         }
 
         try:
@@ -471,23 +473,57 @@ class ReactScanner:
                     findings['react_19_detected'] = True
                     self.log(f"Found React 19.x: {js_url}", "FOUND")
                 
-                # Check for React Server Components
+                # Check for React Server Components and RSC frameworks
                 if 'react-server-dom' in js_content:
                     findings['server_components'] = True
                     findings['rsc_enabled'] = True
                     self.log(f"Found react-server-dom in {js_url}", "FOUND")
                 
+                # Detect specific RSC frameworks (React Router RSC, Vite RSC, Parcel RSC, RedwoodSDK, Waku)
+                framework_patterns = {
+                    'React Router RSC': [r'@react-router|react-router.*rsc|react-router.*server'],
+                    'Vite RSC Plugin': [r'@vitejs/plugin-rsc|vite.*rsc'],
+                    'Parcel RSC Plugin': [r'@parcel/rsc|parcel.*rsc'],
+                    'RedwoodSDK': [r'rwsdk|@redwoodjs|redwood.*sdk'],
+                    'Waku': [r'waku|@waku'],
+                }
+                
+                for framework_name, patterns in framework_patterns.items():
+                    for pattern in patterns:
+                        if re.search(pattern, js_content, re.IGNORECASE):
+                            if framework_name not in findings['rsc_frameworks']:
+                                findings['rsc_frameworks'].append(framework_name)
+                                findings['framework_detected'] = framework_name
+                                self.log(f"Found {framework_name} in {js_url}", "FOUND")
+                
                 # Check for vulnerable versions (React 19.0.0, 19.1.0, 19.1.1, 19.2.0)
+                # Includes all three RSC packages: webpack, parcel, and turbopack
                 version_patterns = [
+                    # react-server-dom-webpack
                     r'react-server-dom-webpack["\']?\s*:\s*["\']19\.0\.0["\']',
                     r'react-server-dom-webpack["\']?\s*:\s*["\']19\.1\.[0-1]["\']',
                     r'react-server-dom-webpack["\']?\s*:\s*["\']19\.2\.0["\']',
-                    r'"react":\s*"19\.0\.0"',
-                    r'"react":\s*"19\.1\.[0-1]"',
-                    r'"react":\s*"19\.2\.0"',
                     r'react-server-dom-webpack@19\.0\.0',
                     r'react-server-dom-webpack@19\.1\.[0-1]',
                     r'react-server-dom-webpack@19\.2\.0',
+                    # react-server-dom-parcel
+                    r'react-server-dom-parcel["\']?\s*:\s*["\']19\.0\.0["\']',
+                    r'react-server-dom-parcel["\']?\s*:\s*["\']19\.1\.[0-1]["\']',
+                    r'react-server-dom-parcel["\']?\s*:\s*["\']19\.2\.0["\']',
+                    r'react-server-dom-parcel@19\.0\.0',
+                    r'react-server-dom-parcel@19\.1\.[0-1]',
+                    r'react-server-dom-parcel@19\.2\.0',
+                    # react-server-dom-turbopack
+                    r'react-server-dom-turbopack["\']?\s*:\s*["\']19\.0\.0["\']',
+                    r'react-server-dom-turbopack["\']?\s*:\s*["\']19\.1\.[0-1]["\']',
+                    r'react-server-dom-turbopack["\']?\s*:\s*["\']19\.2\.0["\']',
+                    r'react-server-dom-turbopack@19\.0\.0',
+                    r'react-server-dom-turbopack@19\.1\.[0-1]',
+                    r'react-server-dom-turbopack@19\.2\.0',
+                    # React core versions
+                    r'"react":\s*"19\.0\.0"',
+                    r'"react":\s*"19\.1\.[0-1]"',
+                    r'"react":\s*"19\.2\.0"',
                 ]
                 
                 for pattern in version_patterns:
@@ -632,15 +668,28 @@ class ReactScanner:
         reasons = []
 
         if js_findings['vulnerable_version']:
+            framework_info = ""
+            if js_findings.get('rsc_frameworks'):
+                framework_info = f" (Frameworks: {', '.join(js_findings['rsc_frameworks'])})"
             result['vulnerable'] = True
             result['confidence'] = 'high'
-            result['assessment_reason'] = f"VULNERABLE: Confirmed vulnerable React version detected ({js_findings['react_version']})"
-            self.log(f"[\033[91mCRITICAL\033[0m] VULNERABLE (HIGH): {url} - Version: {js_findings['react_version']}", "FOUND")
+            result['assessment_reason'] = f"VULNERABLE: Confirmed vulnerable React version detected ({js_findings['react_version']}){framework_info}"
+            self.log(f"[\033[91mCRITICAL\033[0m] VULNERABLE (HIGH): {url} - Version: {js_findings['react_version']}{framework_info}", "FOUND")
         elif js_findings['react_19_detected'] and js_findings['rsc_enabled']:
+            framework_info = ""
+            if js_findings.get('rsc_frameworks'):
+                framework_info = f" (Frameworks: {', '.join(js_findings['rsc_frameworks'])})"
             result['vulnerable'] = True
             result['confidence'] = 'medium'
-            result['assessment_reason'] = "VULNERABLE: React 19.x detected with React Server Components enabled. Exact version unclear but likely affected."
-            self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - React 19 + RSC detected", "FOUND")
+            result['assessment_reason'] = f"VULNERABLE: React 19.x detected with React Server Components enabled. Exact version unclear but likely affected.{framework_info}"
+            self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - React 19 + RSC detected{framework_info}", "FOUND")
+        elif js_findings.get('rsc_frameworks') and js_findings['rsc_enabled']:
+            # RSC framework detected (React Router, Vite, Parcel, RedwoodSDK, Waku)
+            frameworks = ', '.join(js_findings['rsc_frameworks'])
+            result['vulnerable'] = True
+            result['confidence'] = 'medium'
+            result['assessment_reason'] = f"VULNERABLE: RSC framework detected ({frameworks}). These frameworks may be vulnerable if using React 19.0.0-19.2.0."
+            self.log(f"[\033[93mWARNING\033[0m] VULNERABLE (MEDIUM): {url} - RSC framework detected: {frameworks}", "FOUND")
         elif js_findings['server_components'] and flight_endpoints:
             result['vulnerable'] = True
             result['confidence'] = 'medium'

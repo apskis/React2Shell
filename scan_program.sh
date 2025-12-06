@@ -170,9 +170,10 @@ if [[ $SUBDOMAIN_COUNT -gt 0 ]]; then
     cat "$SUBS_FILE" | httpx -proxy "$PROXY_URL" -silent -threads "$THREADS" \
         -tech-detect -json -o "$HTTPX_JSON" 2>/dev/null
 
-    # Filter for React/Next.js sites using jq
+    # Filter for React/Next.js sites and RSC frameworks using jq
+    # Includes: Next.js, React, React Router RSC, Vite RSC, Parcel RSC, RedwoodSDK, Waku
     if [[ -f "$HTTPX_JSON" && -s "$HTTPX_JSON" ]]; then
-        jq -r 'select(.tech[]? | test("Next\\.js|React"; "i")) | .url' "$HTTPX_JSON" 2>/dev/null | \
+        jq -r 'select(.tech[]? | test("Next\\.js|React|React Router|Vite|Parcel|Redwood|Waku|@vitejs/plugin-rsc|@parcel/rsc|rwsdk"; "i")) | .url' "$HTTPX_JSON" 2>/dev/null | \
             sort -u > "$REACT_FILE"
 
         if [[ -f "$REACT_FILE" && -s "$REACT_FILE" ]]; then
