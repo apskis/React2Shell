@@ -4,8 +4,14 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.11
+Version: v2.12
 Updated: December 2025
+
+v2.12 Changes:
+- Increased default timeout to 15 seconds (from 10) for better proxy compatibility
+- Added comprehensive timeout troubleshooting documentation
+- Enhanced troubleshooting section with sudo/PROXY and timeout guidance
+- Updated scan_program.sh to use 15-second timeout by default
 
 v2.11 Changes:
 - Enhanced framework detection: Added React Router RSC, Vite RSC plugin, Parcel RSC plugin, RedwoodSDK, Waku
@@ -875,9 +881,12 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.11 - UPDATED December 2025',
+        description='React2Shell Scanner v2.12 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.12:
+  - Increased default timeout to 15 seconds for better proxy compatibility
+  - Enhanced troubleshooting documentation for timeouts and sudo/PROXY issues
 UPDATES in v2.11:
   - Enhanced framework detection: React Router RSC, Vite RSC, Parcel RSC, RedwoodSDK, Waku
   - Added detection for react-server-dom-parcel and react-server-dom-turbopack
@@ -963,8 +972,8 @@ Examples:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.11 - UPDATED December 2025     ║
-║   Enhanced Framework Detection • WAF • Flight Protocol       ║
+║       React2Shell Scanner v2.12 - UPDATED December 2025     ║
+║   Enhanced Framework Detection • Improved Timeouts • WAF      ║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
     

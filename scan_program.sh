@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning
 #
-# Version: v2.11
+# Version: v2.12
 #
 
 set -e
@@ -134,7 +134,7 @@ MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║        Attack Surface Scanner v2.11 - Tech Detection Mode     ║"
+echo "║        Attack Surface Scanner v2.12 - Tech Detection Mode     ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -209,6 +209,7 @@ if [[ $REACT_COUNT -gt 0 ]]; then
         -v \
         -o "$RESULTS_FILE" \
         -t 10 \
+        --timeout 15 \
         --delay 1.0
 
     # Count vulnerable sites

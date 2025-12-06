@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.11
+**Version:** v2.12
 
 **Framework Coverage:**
 - Next.js (primary target)
@@ -290,7 +290,11 @@ python3 quick_check_proxy.py -f targets.txt --proxy-url "$PROXY"
 
 #### react_scanner_proxy.py (detailed scan)
 ```bash
+# Default timeout (10 seconds)
 python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
+
+# Increase timeout for slow networks (15-30 seconds)
+python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --timeout 20
 ```
 
 #### analyze_results.py (generate reports)
@@ -344,11 +348,21 @@ Options:
 --proxy URL          Rotating proxy endpoint
 --proxy-url URL      Alias for --proxy
 -t, --threads NUM    Thread count (default: 5)
---timeout SEC        Request timeout (default: 10)
+--timeout SEC        Request timeout in seconds (default: 10, recommended: 15-20 for slow networks)
 --delay SEC          Delay between requests (default: 1.0)
 -v, --verbose        Verbose output
 -o, --output FILE    Output JSON file
 --format FORMAT      json, csv, or txt
+
+Examples:
+  # Default timeout (10 seconds)
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
+
+  # Increase timeout for slow networks/proxies
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 20 -v -o results.json
+
+  # Reduce threads and increase timeout for stability
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --timeout 20 --delay 2.0 -v -o results.json
 ```
 
 ---
@@ -440,6 +454,7 @@ mycompany_reports/ (bug bounty reports)
 |-------|----------|
 | `PROXY not set` | `export PROXY="http://user:pass@p.webshare.io:80"` |
 | `PROXY not found when using sudo` | **Don't use sudo** - scripts don't need root privileges. If you must use sudo, use `sudo -E` to preserve environment: `sudo -E ./fast_scan.sh domains.txt scan-name` |
+| `Timeout warnings` | **Normal behavior** - scanner continues with other targets. To reduce timeouts, increase timeout: `--timeout 20` (default: 10 seconds) |
 | `subfinder not found` | `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` |
 | `httpx not found` | `go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest` |
 | `jq not found` | `sudo apt install jq -y` |
@@ -478,6 +493,36 @@ mycompany_reports/ (bug bounty reports)
    export PROXY="http://user:pass@p.webshare.io:80"
    ./fast_scan.sh domains.txt scan-name
    ```
+
+#### Issue: Timeout warnings during scanning
+
+**Problem:** You're seeing many `[WARN] Timeout (attempt X/3)` messages during scanning.
+
+**Explanation:**
+- **Timeouts are normal** - The scanner will continue with other targets even if some timeout
+- Some hosts will timeout due to: dead hosts, firewalls, slow responses, or SSL/proxy issues
+- The scanner retries 3 times per target before giving up
+- **A full scan will still complete** - timeouts don't prevent scanning all targets
+
+**Solutions:**
+
+1. **Increase timeout (if many targets are timing out):**
+   ```bash
+   # Use scan_program.sh directly with custom timeout
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --timeout 20 -v -o results.json
+   ```
+
+2. **Reduce threads (if proxy is slow):**
+   ```bash
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --timeout 15 -v -o results.json
+   ```
+
+3. **Increase delay between requests:**
+   ```bash
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --delay 2.0 --timeout 20 -v -o results.json
+   ```
+
+**Note:** The default timeout is 10 seconds. For slow networks or when using proxies, 15-20 seconds is recommended. The scanner will still complete a full scan even with timeouts - it just marks those targets as unreachable and continues.
 
 ---
 
