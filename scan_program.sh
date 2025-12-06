@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning
 #
-# Version: v2.9
+# Version: v2.10
 #
 
 set -e
@@ -134,7 +134,7 @@ MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║        Attack Surface Scanner v2.9 - Tech Detection Mode      ║"
+echo "║        Attack Surface Scanner v2.10 - Tech Detection Mode     ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""

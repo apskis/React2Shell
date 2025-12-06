@@ -2,7 +2,7 @@
 """
 Helper script to download and format Webshare.io proxies
 
-Version: v2.9
+Version: v2.10
 """
 
 import requests

@@ -3,7 +3,7 @@
 Quick React2Shell checker with proxy support
 Fast triage for large target lists
 
-Version: v2.9
+Version: v2.10
 Updated: December 2025
 """
 

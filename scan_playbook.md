@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.9
+**Version:** v2.10
 
 | File | Purpose |
 |------|---------|

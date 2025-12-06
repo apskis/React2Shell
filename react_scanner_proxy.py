@@ -748,7 +748,7 @@ def save_results(results, output_format='json', output_file=None):
         
         with open(output_file, 'w') as f:
             f.write("React2Shell (CVE-2025-55182) Scan Results\n")
-            f.write("UPDATED: December 5, 2025\n")
+            f.write("UPDATED: December 2025\n")
             f.write("=" * 60 + "\n\n")
             
             vulnerable_count = sum(1 for r in results if r.get('vulnerable'))

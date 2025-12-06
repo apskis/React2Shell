@@ -2,7 +2,7 @@
 """
 Safe React2Shell PoC Validator - For bug bounty submission evidence
 
-Version: v2.9
+Version: v2.10
 Updated: December 2025
 """
 
