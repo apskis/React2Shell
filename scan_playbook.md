@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.15
+**Version:** v2.16
 
 **Framework Coverage:**
 - Next.js (primary target)
@@ -327,6 +327,8 @@ Options:
                    2 = x.y.example.com
                    3 = x.y.z.example.com
                    etc.
+  -l, --log        Enable logging to file (saves all output for auditing)
+  --ca-cert FILE   Custom CA certificate for internal/corporate domains
 
 Environment Variables:
   PROXY            Proxy URL (e.g., http://user:pass@p.webshare.io:80)
@@ -341,6 +343,13 @@ Examples:
 
   # Depth 3 with custom output
   ./fast_scan.sh domains.txt scan-name -d 3 -o ./scans
+
+  # Enable logging to file (NEW in v2.16)
+  ./fast_scan.sh domains.txt scan-name -l
+  # Log saved to: results/scan-name_scan_20251206_143022.log
+
+  # Scan internal domains with custom CA cert (NEW in v2.16)
+  ./fast_scan.sh internal_domains.txt corp-scan -l --ca-cert /path/to/corporate-ca.pem
 
 What it does:
   1. Checks dependencies (subfinder, httpx, jq, Python scripts)
@@ -366,6 +375,8 @@ Options:
   -o, --output DIR     Output directory (default: .)
   --depth N            Subdomain scanning depth (default: 1, max: 5)
                        1 = x.example.com, 2 = x.y.example.com, etc.
+  -l, --log            Enable logging to file (auto-named based on scan)
+  --ca-cert FILE       Custom CA certificate for internal domains
 ```
 
 ### react_scanner_proxy.py
@@ -379,6 +390,9 @@ Options:
 -v, --verbose        Verbose output
 -o, --output FILE    Output JSON file
 --format FORMAT      json, csv, or txt
+--log-file FILE      Log all output to file (NEW in v2.16)
+--ca-cert FILE       Custom CA certificate bundle for internal domains (NEW in v2.16)
+--verify-ssl         Enable SSL verification (default: disabled for scanning)
 
 Examples:
   # Default timeout (10 seconds)
@@ -389,6 +403,12 @@ Examples:
 
   # Reduce threads and increase timeout for stability
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -t 5 --timeout 20 --delay 2.0 -v -o results.json
+
+  # Enable logging to file (NEW in v2.16)
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --log-file scan.log
+
+  # Scan internal domains with custom CA cert (NEW in v2.16)
+  python3 react_scanner_proxy.py -f internal_targets.txt --ca-cert /path/to/corporate-ca.pem --log-file audit.log
 ```
 
 ---
@@ -471,6 +491,7 @@ mycompany_reports/ (bug bounty reports)
 | `{prefix}_react.txt` | Filtered React/Next.js URLs |
 | `{prefix}_results.json` | Vulnerability scan results |
 | `{prefix}_reports/` | Bug bounty report files |
+| `{prefix}_scan_{timestamp}.log` | Scan log file (when `-l` flag is used) |
 
 ---
 
@@ -481,6 +502,8 @@ mycompany_reports/ (bug bounty reports)
 | `PROXY not set` | `export PROXY="http://user:pass@p.webshare.io:80"` |
 | `PROXY not found when using sudo` | **Don't use sudo** - scripts don't need root privileges. If you must use sudo, use `sudo -E` to preserve environment: `sudo -E ./fast_scan.sh domains.txt scan-name` |
 | `Timeout warnings` | **Normal behavior** - scanner continues with other targets. To reduce timeouts, increase timeout: `--timeout 20` (default: 10 seconds) |
+| `SSL: WRONG_VERSION_NUMBER` | Target requires VPN/internal network access, or server is speaking HTTP on HTTPS port. See SSL troubleshooting below. |
+| `CERTIFICATE_VERIFY_FAILED` | Use `--ca-cert /path/to/ca.pem` for internal domains with custom CA certificates |
 | `subfinder not found` | `go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest` |
 | `httpx not found` | `go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest` |
 | `jq not found` | `sudo apt install jq -y` |
@@ -549,6 +572,49 @@ mycompany_reports/ (bug bounty reports)
    ```
 
 **Note:** The default timeout is 10 seconds. For slow networks or when using proxies, 15-20 seconds is recommended. The scanner will still complete a full scan even with timeouts - it just marks those targets as unreachable and continues.
+
+#### Issue: SSL errors when scanning internal/corporate domains (NEW in v2.16)
+
+**Problem:** You see errors like:
+- `SSL: WRONG_VERSION_NUMBER`
+- `CERTIFICATE_VERIFY_FAILED`
+- `TLSV1_ALERT_INTERNAL_ERROR`
+
+**Explanation:**
+These errors typically occur when scanning internal corporate domains (e.g., `*.test.company.com`, `*.internal.corp.com`) that:
+- Require VPN access
+- Use internal CA certificates not in the default trust store
+- Require client certificates (mutual TLS)
+- Have misconfigured SSL (HTTP on HTTPS port)
+
+**Solutions:**
+
+1. **For internal domains requiring custom CA certificates:**
+   ```bash
+   # Use your company's CA certificate bundle
+   ./fast_scan.sh internal_domains.txt corp-scan --ca-cert /path/to/corporate-ca.pem -l
+
+   # Or with the Python scanner directly
+   python3 react_scanner_proxy.py -f targets.txt --ca-cert /path/to/corporate-ca.pem --log-file audit.log
+   ```
+
+2. **For domains requiring VPN access:**
+   - Connect to your corporate VPN first
+   - Then run the scan normally
+
+3. **For domains with invalid/self-signed certificates:**
+   ```bash
+   # SSL verification is disabled by default, but if you enabled it:
+   # Remove --verify-ssl flag to skip certificate validation
+   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
+   ```
+
+4. **To get the CA certificate from your IT team:**
+   - Ask for the root CA certificate in PEM format
+   - Common locations: `/etc/ssl/certs/`, `/usr/local/share/ca-certificates/`
+   - Export from browser: Settings → Security → Certificates → Authorities → Export
+
+**Note:** The scanner now provides specific guidance in the warning messages to help diagnose SSL issues.
 
 ---
 
