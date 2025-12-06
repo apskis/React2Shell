@@ -48,3 +48,6 @@ evidence.json
 .DS_Store
 Thumbs.db
 
+# Assets (temporary image storage)
+assets/
+
