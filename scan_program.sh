@@ -1,9 +1,9 @@
 #!/bin/bash
 #
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
-# Subdomain enumeration + Tech detection + React filtering + React2Shell scanning
+# Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.16
+# Version: v2.17
 #
 
 set -e
@@ -37,6 +37,8 @@ usage() {
     echo "                         1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -l, --log              Enable logging to file (auto-named based on scan)"
     echo "  --ca-cert FILE         Custom CA certificate for internal domains"
+    echo "  --correlate-cves       Enable CVE correlation with NVD database"
+    echo "  --no-correlate         Disable CVE correlation"
     echo "  -h, --help             Show this help message"
     echo ""
     echo "Example:"
@@ -51,6 +53,7 @@ OUTPUT_DIR="."
 DEPTH=1
 ENABLE_LOG=false
 CA_CERT=""
+CORRELATE_CVES=false
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -91,6 +94,14 @@ while [[ $# -gt 0 ]]; do
         --ca-cert)
             CA_CERT="$2"
             shift 2
+            ;;
+        --correlate-cves)
+            CORRELATE_CVES=true
+            shift
+            ;;
+        --no-correlate)
+            CORRELATE_CVES=false
+            shift
             ;;
         -h|--help)
             usage
@@ -151,6 +162,7 @@ SUBS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_subs.txt"
 HTTPX_JSON="${OUTPUT_DIR}/${PROGRAM_NAME}_httpx.json"
 REACT_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_react.txt"
 RESULTS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_results.json"
+CVE_ENRICHED_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_cve_enriched.json"
 REPORTS_DIR="${OUTPUT_DIR}/${PROGRAM_NAME}_reports"
 
 # Mask credentials for display
@@ -158,7 +170,7 @@ MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║        Attack Surface Scanner v2.15 - Tech Detection Mode     ║"
+echo "║     Attack Surface Scanner v2.17 - CVE Correlation Mode       ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -174,7 +186,7 @@ echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
 echo ""
 
 # Step 1: Subdomain enumeration (with proxy)
-echo -e "${YELLOW}[1/4] Finding subdomains with Subfinder...${NC}"
+echo -e "${YELLOW}[1/5] Finding subdomains with Subfinder...${NC}"
 if [[ $DEPTH -gt 1 ]]; then
     echo -e "      ${CYAN}Using recursive mode with depth: $DEPTH${NC}"
     subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -recursive -max-depth "$DEPTH" -o "$SUBS_FILE" -silent 2>/dev/null
@@ -192,7 +204,7 @@ fi
 echo ""
 
 # Step 2: HTTP probing with tech detection (with proxy)
-echo -e "${YELLOW}[2/4] Detecting React/Next.js sites with httpx...${NC}"
+echo -e "${YELLOW}[2/5] Detecting React/Next.js sites with httpx...${NC}"
 
 if [[ $SUBDOMAIN_COUNT -gt 0 ]]; then
     # Run httpx with tech detection and JSON output
@@ -225,7 +237,7 @@ fi
 echo ""
 
 # Step 3: Scan for React2Shell (with proxy)
-echo -e "${YELLOW}[3/4] Scanning for CVE-2025-55182 (React2Shell)...${NC}"
+echo -e "${YELLOW}[3/5] Scanning for CVE-2025-55182 (React2Shell)...${NC}"
 echo -e "[+] Using rotating proxy endpoint"
 echo -e "    ${CYAN}$MASKED_PROXY${NC}"
 echo ""
@@ -268,8 +280,41 @@ else
 fi
 echo ""
 
-# Step 4: Generate reports
-echo -e "${YELLOW}[4/4] Generating bug bounty reports...${NC}"
+# Step 4: CVE Correlation
+echo -e "${YELLOW}[4/5] Correlating findings with CVE database...${NC}"
+
+CVE_COUNT=0
+if [[ -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 && "$CORRELATE_CVES" == "true" ]]; then
+    # Build correlator command
+    CORRELATOR_CMD=(python3 cve_correlator.py
+        -i "$RESULTS_FILE"
+        -o "$CVE_ENRICHED_FILE")
+
+    # Add NVD API if key is available
+    if [[ -n "$NVD_API_KEY" ]]; then
+        CORRELATOR_CMD+=(--nvd --api-key "$NVD_API_KEY")
+        echo -e "      ${CYAN}Using NVD API for live CVE lookups${NC}"
+    else
+        echo -e "      ${YELLOW}Using local CVE database (set NVD_API_KEY for live lookups)${NC}"
+    fi
+
+    # Run the correlator
+    "${CORRELATOR_CMD[@]}"
+
+    # Count correlated CVEs
+    if [[ -f "$CVE_ENRICHED_FILE" ]]; then
+        CVE_COUNT=$(jq '.cve_summary | length' "$CVE_ENRICHED_FILE" 2>/dev/null || echo "0")
+        echo -e "      ${GREEN}✓ Correlated $CVE_COUNT CVEs with findings${NC}"
+    fi
+elif [[ "$CORRELATE_CVES" == "false" ]]; then
+    echo -e "      ${YELLOW}⚠ CVE correlation disabled${NC}"
+else
+    echo -e "      ${YELLOW}⚠ Skipped (no vulnerable targets)${NC}"
+fi
+echo ""
+
+# Step 5: Generate reports
+echo -e "${YELLOW}[5/5] Generating bug bounty reports...${NC}"
 
 REPORT_COUNT=0
 if [[ -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 ]]; then
@@ -297,6 +342,9 @@ if [[ $VULNERABLE_COUNT -gt 0 ]]; then
 else
     echo -e "  • Vulnerable sites:    ${GREEN}0${NC}"
 fi
+if [[ $CVE_COUNT -gt 0 ]]; then
+    echo -e "  • ${RED}Related CVEs:        $CVE_COUNT${NC}"
+fi
 echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
 echo ""
 echo -e "Output files:"
@@ -304,6 +352,9 @@ echo -e "  • Subdomains:  ${YELLOW}$SUBS_FILE${NC}"
 echo -e "  • Tech detect: ${YELLOW}$HTTPX_JSON${NC}"
 echo -e "  • React sites: ${YELLOW}$REACT_FILE${NC}"
 echo -e "  • Results:     ${YELLOW}$RESULTS_FILE${NC}"
+if [[ -f "$CVE_ENRICHED_FILE" ]]; then
+    echo -e "  • CVE Report:  ${YELLOW}$CVE_ENRICHED_FILE${NC}"
+fi
 echo -e "  • Reports:     ${YELLOW}$REPORTS_DIR/${NC}"
 echo ""
 

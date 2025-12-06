@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.16
+# Version: v2.17
 #
 
 set -e
@@ -22,7 +22,7 @@ PROXY_URL="${PROXY:-}"
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║        Fast React2Shell Scanner - Tech Detection Mode         ║"
+    echo "║     Fast React2Shell Scanner v2.17 - CVE Correlation Mode     ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -43,7 +43,12 @@ usage() {
     echo "                   1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -l, --log        Enable logging to file (saves all output)"
     echo "  --ca-cert FILE   Custom CA certificate for internal domains"
+    echo "  --no-correlate   Disable CVE correlation (enabled by default)"
     echo "  -h, --help       Show this help message"
+    echo ""
+    echo "Environment Variables:"
+    echo "  PROXY            Proxy URL (required)"
+    echo "  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)"
     echo ""
     echo "Proxy Setup (REQUIRED - choose one):"
     echo "  Option 1: Set environment variable (recommended)"
@@ -54,21 +59,23 @@ usage() {
     echo "    $0 domains.txt mycompany -p \"http://user:pass@p.webshare.io:80\""
     echo ""
     echo "Examples:"
-    echo "  # Scan Google assets (default depth: 1)"
+    echo "  # Full scan with CVE correlation (default)"
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 google_domains.txt google-ai"
     echo ""
-    echo "  # Scan with depth 2 (x.y.example.com)"
-    echo "  $0 domains.txt scan-name -d 2"
+    echo "  # Scan with NVD API for live CVE lookups"
+    echo "  export NVD_API_KEY=\"your-api-key\""
+    echo "  $0 domains.txt scan-name"
     echo ""
-    echo "  # Scan with depth 3 and custom output directory"
-    echo "  $0 company_domains.txt company-scan -d 3 -o ./scans"
+    echo "  # Scan without CVE correlation"
+    echo "  $0 domains.txt scan-name --no-correlate"
     echo ""
     echo "Pipeline:"
-    echo "  [1/4] Subfinder     → Subdomain enumeration (via proxy)"
-    echo "  [2/4] httpx         → Tech detection for React/Next.js (via proxy)"
-    echo "  [3/4] Scanner       → CVE-2025-55182 detection (via proxy)"
-    echo "  [4/4] Reports       → Bug bounty report generation"
+    echo "  [1/5] Subfinder     → Subdomain enumeration (via proxy)"
+    echo "  [2/5] httpx         → Tech detection for React/Next.js (via proxy)"
+    echo "  [3/5] Scanner       → CVE-2025-55182 detection (via proxy)"
+    echo "  [4/5] CVE Correlate → Map findings to known CVEs (NVD + local DB)"
+    echo "  [5/5] Reports       → Bug bounty report generation"
     exit 1
 }
 
@@ -78,6 +85,7 @@ OUTPUT_DIR="results"
 DEPTH=1
 ENABLE_LOG=false
 CA_CERT=""
+CORRELATE_CVES=true
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -121,6 +129,10 @@ while [[ $# -gt 0 ]]; do
         --ca-cert)
             CA_CERT="$2"
             shift 2
+            ;;
+        --no-correlate)
+            CORRELATE_CVES=false
+            shift
             ;;
         -h|--help)
             usage
@@ -231,6 +243,21 @@ if [[ -n "$CA_CERT" ]]; then
     SCAN_CMD+=(--ca-cert "$CA_CERT")
     echo -e "[*] CA Cert: ${CYAN}$CA_CERT${NC}"
 fi
+
+# Add CVE correlation (enabled by default)
+if [[ "$CORRELATE_CVES" == "true" ]]; then
+    SCAN_CMD+=(--correlate-cves)
+    echo -e "[*] CVE Correlation: ${GREEN}enabled${NC}"
+    if [[ -n "$NVD_API_KEY" ]]; then
+        echo -e "[*] NVD API Key: ${GREEN}configured${NC}"
+    else
+        echo -e "[*] NVD API Key: ${YELLOW}not set (using local DB only)${NC}"
+    fi
+else
+    echo -e "[*] CVE Correlation: ${YELLOW}disabled${NC}"
+fi
+
+echo ""
 
 # Run the full scan pipeline
 "${SCAN_CMD[@]}"
