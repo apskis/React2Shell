@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.14
+# Version: v2.15
 #
 
 set -e
