@@ -2,7 +2,7 @@
 """
 Safe React2Shell PoC Validator - For bug bounty submission evidence
 
-Version: v2.10
+Version: v2.15
 Updated: December 2025
 """
 
@@ -219,7 +219,7 @@ def main():
     
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║           Safe React2Shell PoC Validator v2.0                ║
+║           Safe React2Shell PoC Validator v2.15               ║
 ║                  UPDATED: December 5, 2025                   ║
 ╚═══════════════════════════════════════════════════════════════╝
 

@@ -3,7 +3,7 @@
 Math-based PoC - Demonstrates code execution with harmless calculation
 This attempts to trigger actual code execution on the server to prove RCE
 
-Version: v2.10
+Version: v2.15
 """
 
 import requests
