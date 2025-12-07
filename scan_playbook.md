@@ -305,6 +305,49 @@ Summary:
   • Related CVEs:         5
 ```
 
+#### Interpreting CVE Correlation Output
+
+The CVE summary shows verification status for each entry:
+
+| Status | Meaning |
+|--------|---------|
+| `[NVD✓]` | Real CVE verified in NVD - worth researching |
+| `[HYPO]` | Hypothetical attack vector - theoretical |
+| `[CWE]` | Weakness class, not a specific CVE |
+
+The **relevance breakdown** shows how well findings match CVE indicators:
+
+| Relevance | Meaning | Action |
+|-----------|---------|--------|
+| **Strong (66%+)** | Multiple indicators match | Prioritize - likely vulnerable |
+| **Partial (33-66%)** | Some indicators match | Worth reviewing |
+| **Weak (<33%)** | Minimal match | Likely noise - deprioritize |
+
+**Example output:**
+```
+CVE Sources:
+  - Local database matches: 3 CVEs, 2 CWEs
+  - NVD API: not queried (use --nvd with API key for live lookup)
+
+  Legend: [NVD✓]=verified in NVD, [HYPO]=hypothetical, [CWE]=weakness class
+
+Top CVEs by Severity:
+  [CRITICAL] CVE-2025-55182 [HYPO] - 23 target(s)
+  [HIGH] CVE-2024-34350 [NVD✓] - 23 target(s)
+
+RELEVANCE BREAKDOWN (do findings match CVE indicators?)
+============================================================
+
+  CVE-2025-55182 (CRITICAL):
+    Required indicators: ['rsc_endpoints', 'server_actions', 'flight_protocol']
+    Breakdown: 1 strong (66%+), 0 partial (33-66%), 22 weak (<33%)
+    Top matches:
+      66.7% [MEDIUM] - matched: ['server_actions', 'rsc_endpoints']
+             https://app.example.com
+```
+
+**Key insight:** In this example, only 1 of 23 targets has a strong match. The other 22 are weak matches (only 1 indicator) and likely not worth pursuing for that specific CVE.
+
 ---
 
 ## Additional Options
