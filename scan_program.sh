@@ -36,12 +36,12 @@ usage() {
     echo "  This allows organizing multiple bug bounty programs in one repo."
     echo ""
     echo "Cache/Resume Options (skip discovery stages):"
-    echo "  --use-subs FILE        Skip subfinder, use cached subdomains file"
-    echo "  --use-react FILE       Skip subfinder+httpx, use cached React endpoints"
-    echo "                         (Most common for re-scanning with cached results)"
+    echo "  --use-subs [FILE]      Skip subfinder, use cached subdomains file"
+    echo "                         (Auto-detects from scan folder if FILE omitted)"
+    echo "  --use-react [FILE]     Skip subfinder+httpx, use cached React endpoints"
+    echo "                         (Auto-detects from scan folder if FILE omitted)"
     echo ""
-    echo "  NOTE: For rescans, you MUST specify -o SCAN_FOLDER to indicate which"
-    echo "        program's folder to use (e.g., -o google-ai-scan)"
+    echo "  TIP: Use -o to specify which program's folder to use for rescans"
     echo ""
     echo "Options:"
     echo "  -t, --threads NUM      Number of threads (default: 50)"
@@ -59,11 +59,14 @@ usage() {
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 -n google-ai -d google_domains.txt"
     echo ""
-    echo "  # Re-scan using cached React endpoints (specify scan folder)"
+    echo "  # Re-scan using cached React endpoints (auto-detects file in scan folder)"
+    echo "  $0 -n google-ai --use-react -o google-ai-scan"
+    echo ""
+    echo "  # Re-scan with explicit file path"
     echo "  $0 -n google-ai --use-react google-ai-scan/google-ai_react.txt -o google-ai-scan"
     echo ""
     echo "  # Re-scan using cached subdomains"
-    echo "  $0 -n google-ai --use-subs google-ai-scan/google-ai_subs.txt -o google-ai-scan"
+    echo "  $0 -n google-ai --use-subs -o google-ai-scan"
     exit 1
 }
 
@@ -126,25 +129,23 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --use-subs)
-            # File path is required for rescans (no auto-detection with multi-program support)
+            # File path is optional - will auto-detect from -o folder if not provided
             if [[ -n "$2" && "$2" != -* ]]; then
                 USE_CACHED_SUBS="$2"
                 shift 2
             else
-                echo -e "${RED}Error: --use-subs requires a file path${NC}"
-                echo -e "${YELLOW}Example: --use-subs google-ai-scan/google-ai_subs.txt${NC}"
-                exit 1
+                USE_CACHED_SUBS="AUTO"
+                shift
             fi
             ;;
         --use-react)
-            # File path is required for rescans (no auto-detection with multi-program support)
+            # File path is optional - will auto-detect from -o folder if not provided
             if [[ -n "$2" && "$2" != -* ]]; then
                 USE_CACHED_REACT="$2"
                 shift 2
             else
-                echo -e "${RED}Error: --use-react requires a file path${NC}"
-                echo -e "${YELLOW}Example: --use-react google-ai-scan/google-ai_react.txt${NC}"
-                exit 1
+                USE_CACHED_REACT="AUTO"
+                shift
             fi
             ;;
         -h|--help)
@@ -168,12 +169,12 @@ if [[ -z "$OUTPUT_DIR" ]]; then
     OUTPUT_DIR="${PROGRAM_NAME}-scan"
 fi
 
-# For rescans, show note about output folder
-if [[ -n "$USE_CACHED_REACT" || -n "$USE_CACHED_SUBS" ]]; then
-    if [[ "$OUTPUT_DIR" == "${PROGRAM_NAME}-scan" ]]; then
-        # User didn't explicitly set -o, inform them of the default
-        echo -e "${YELLOW}Note: Using default output folder '${OUTPUT_DIR}'${NC}"
-    fi
+# Auto-construct cache file paths if set to "AUTO" (using output folder)
+if [[ "$USE_CACHED_REACT" == "AUTO" ]]; then
+    USE_CACHED_REACT="${OUTPUT_DIR}/${PROGRAM_NAME}_react.txt"
+fi
+if [[ "$USE_CACHED_SUBS" == "AUTO" ]]; then
+    USE_CACHED_SUBS="${OUTPUT_DIR}/${PROGRAM_NAME}_subs.txt"
 fi
 
 # Create output directory

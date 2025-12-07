@@ -172,22 +172,24 @@ This allows organizing multiple bug bounty programs in a single repository.
 Skip expensive discovery phases using cached results:
 
 ```bash
-# Re-scan using cached React endpoints (skips subfinder + httpx)
-# Must specify the scan folder with -o
+# Re-scan using cached React endpoints (auto-detects file in scan folder)
+./fast_scan.sh scan-name --use-react -o scan-name-scan
+
+# Re-scan with explicit file path
 ./fast_scan.sh scan-name --use-react scan-name-scan/scan-name_react.txt -o scan-name-scan
 
 # Re-scan using cached subdomains (skips subfinder only)
-./fast_scan.sh scan-name --use-subs scan-name-scan/scan-name_subs.txt -o scan-name-scan
+./fast_scan.sh scan-name --use-subs -o scan-name-scan
 ```
 
 **Options:**
-- `--use-react FILE`: Skips subfinder AND httpx (most common)
-- `--use-subs FILE`: Skips subfinder only (still runs httpx)
-- `-o FOLDER`: Specify the scan folder (required for rescans in multi-program repos)
+- `--use-react [FILE]`: Skips subfinder AND httpx (most common)
+- `--use-subs [FILE]`: Skips subfinder only (still runs httpx)
+- `-o FOLDER`: Specify the scan folder for rescans
+
+**Auto-detection:** When FILE is omitted, the system looks for `{folder}/{program}_react.txt` or `{folder}/{program}_subs.txt` automatically.
 
 **Still runs:** Vulnerability scanner, CVE correlator, Report generator
-
-**Note:** For rescans, you must provide the explicit file path and output folder since multiple programs may be tracked in the same repository.
 
 #### Common Options
 
@@ -294,10 +296,12 @@ Output Structure:
   All output files are stored inside this folder.
 
 Cache/Resume Options:
-  --use-subs FILE  Skip subfinder, use cached subdomains file
-  --use-react FILE Skip subfinder+httpx, use cached React endpoints
+  --use-subs [FILE]  Skip subfinder, use cached subdomains file
+                     (Auto-detects from scan folder if FILE omitted)
+  --use-react [FILE] Skip subfinder+httpx, use cached React endpoints
+                     (Auto-detects from scan folder if FILE omitted)
 
-  NOTE: For rescans, use -o to specify the target folder
+  TIP: Use -o to specify which program's folder to use for rescans
 
 Options:
   -p, --proxy URL  Rotating proxy URL (or set PROXY env var)
@@ -332,10 +336,12 @@ Proxy:
   -p, --proxy URL      Rotating proxy URL (or set PROXY env var)
 
 Cache/Resume Options:
-  --use-subs FILE      Skip subfinder, use cached subdomains file
-  --use-react FILE     Skip subfinder+httpx, use cached React endpoints
+  --use-subs [FILE]    Skip subfinder, use cached subdomains file
+                       (Auto-detects from scan folder if FILE omitted)
+  --use-react [FILE]   Skip subfinder+httpx, use cached React endpoints
+                       (Auto-detects from scan folder if FILE omitted)
 
-  NOTE: For rescans, use -o to specify the target folder
+  TIP: Use -o to specify which program's folder to use for rescans
 
 Options:
   -t, --threads NUM    Number of threads (default: 50)
