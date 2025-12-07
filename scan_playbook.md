@@ -90,7 +90,9 @@ export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
 echo $PROXY
 ```
 
-**⚠️ IMPORTANT:** Don't use `sudo` - scripts don't need root privileges and `sudo` doesn't preserve environment variables.
+**⚠️ IMPORTANT:** 
+- Don't use `sudo` - scripts don't need root privileges
+- `sudo` doesn't preserve environment variables (PROXY won't work)
 
 #### NVD API Key (Optional but Recommended)
 
@@ -127,39 +129,38 @@ screen -S react-scan
 # 2. Activate environment
 source venv/bin/activate
 
-# 3. Set PROXY (if not in .bashrc)
-export PROXY="http://username:password@p.webshare.io:80"
-
-# 4. Create domains file
+# 3. Create domains file
 echo "target.com" > domains.txt
 
-# 5. Run full scan (default depth: 1)
+# 4. Run full scan (default depth: 1)
 ./fast_scan.sh domains.txt scan-name
 
 # With custom depth (2 = x.y.example.com, 3 = x.y.z.example.com, etc.)
 ./fast_scan.sh domains.txt scan-name -d 2
 
-# 6. Detach from screen: Press Ctrl+A, then D
+# 5. Detach from screen: Press Ctrl+A, then D
 #    (Scan continues running in background)
 
-# 7. Reattach later
+# 6. Reattach later
 screen -r react-scan
 
-# 8. View results
+# 7. View results
 ls results/scan-name_*
 ```
 
+**Note:** PROXY should already be set in `~/.bashrc` (see API Setup section). If not, set it before running the scan: `export PROXY="http://username:password@p.webshare.io:80"`
+
 **Screen commands:**
-- `screen -S name` - Create new session with name
+- `screen -S name` - Create new session
 - `Ctrl+A, then D` - Detach from session
 - `screen -r name` - Reattach to session
 - `screen -ls` - List all sessions
 
-**What it does:**
-1. **Subfinder** → Subdomain enumeration (via proxy)
-2. **httpx** → Tech detection for React/Next.js (via proxy)
-3. **Scanner** → CVE-2025-55182 detection (via proxy)
-4. **CVE Correlate** → Map findings to known CVEs (NVD + local DB)
+**Pipeline stages:**
+1. **Subfinder** → Subdomain enumeration
+2. **httpx** → Tech detection for React/Next.js
+3. **Scanner** → CVE-2025-55182 detection
+4. **CVE Correlate** → Map findings to known CVEs
 5. **Reports** → Bug bounty report generation
 
 #### Re-scanning with Cached Results (NEW in v2.20)
@@ -174,15 +175,18 @@ Skip expensive discovery phases using cached results:
 ./fast_scan.sh scan-name --use-subs results/scan-name_subs.txt
 ```
 
-**What gets skipped:**
+**Options:**
 - `--use-react`: Skips subfinder AND httpx (most common)
 - `--use-subs`: Skips subfinder only (still runs httpx)
 
-**What still runs:** Vulnerability scanner, CVE correlator, Report generator
+**Still runs:** Vulnerability scanner, CVE correlator, Report generator
 
 #### Common Options
 
 ```bash
+# Custom depth
+./fast_scan.sh domains.txt scan-name -d 2
+
 # Disable CVE correlation (faster)
 ./fast_scan.sh domains.txt scan-name --no-correlate
 
