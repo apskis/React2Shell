@@ -31,8 +31,10 @@ usage() {
     echo "  OR set PROXY env var:  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo ""
     echo "Cache/Resume Options (skip discovery stages):"
-    echo "  --use-subs FILE        Skip subfinder, use cached subdomains file"
-    echo "  --use-react FILE       Skip subfinder+httpx, use cached React endpoints"
+    echo "  --use-subs [FILE]      Skip subfinder, use cached subdomains file"
+    echo "                         (If FILE omitted, uses OUTPUT_DIR/NAME_subs.txt)"
+    echo "  --use-react [FILE]     Skip subfinder+httpx, use cached React endpoints"
+    echo "                         (If FILE omitted, uses OUTPUT_DIR/NAME_react.txt)"
     echo "                         (Most common for re-scanning with cached results)"
     echo ""
     echo "Options:"
@@ -52,6 +54,8 @@ usage() {
     echo "  $0 -n google-ai -d google_domains.txt"
     echo ""
     echo "  # Re-scan using cached React endpoints (skip subfinder+httpx)"
+    echo "  $0 -n google-ai --use-react"
+    echo "  # Or specify a custom path:"
     echo "  $0 -n google-ai --use-react results/google-ai_react.txt"
     echo ""
     echo "  # Re-scan using cached subdomains (skip subfinder only)"
@@ -118,12 +122,26 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --use-subs)
-            USE_CACHED_SUBS="$2"
-            shift 2
+            # File path is optional - if not provided, use standard output path
+            if [[ -n "$2" && "$2" != -* ]]; then
+                USE_CACHED_SUBS="$2"
+                shift 2
+            else
+                # Will be set after PROGRAM_NAME is known
+                USE_CACHED_SUBS="AUTO"
+                shift
+            fi
             ;;
         --use-react)
-            USE_CACHED_REACT="$2"
-            shift 2
+            # File path is optional - if not provided, use standard output path
+            if [[ -n "$2" && "$2" != -* ]]; then
+                USE_CACHED_REACT="$2"
+                shift 2
+            else
+                # Will be set after PROGRAM_NAME is known
+                USE_CACHED_REACT="AUTO"
+                shift
+            fi
             ;;
         -h|--help)
             usage
@@ -139,6 +157,17 @@ done
 if [[ -z "$PROGRAM_NAME" ]]; then
     echo -e "${RED}Error: Program name is required (-n)${NC}"
     usage
+fi
+
+# Create output directory if needed (needed for auto-constructing paths)
+mkdir -p "$OUTPUT_DIR"
+
+# Auto-construct cache file paths if set to "AUTO"
+if [[ "$USE_CACHED_REACT" == "AUTO" ]]; then
+    USE_CACHED_REACT="${OUTPUT_DIR}/${PROGRAM_NAME}_react.txt"
+fi
+if [[ "$USE_CACHED_SUBS" == "AUTO" ]]; then
+    USE_CACHED_SUBS="${OUTPUT_DIR}/${PROGRAM_NAME}_subs.txt"
 fi
 
 # Validate cached files if specified
@@ -199,16 +228,21 @@ export HTTPS_PROXY="$PROXY_URL"
 export http_proxy="$PROXY_URL"
 export https_proxy="$PROXY_URL"
 
-# Create output directory if needed
-mkdir -p "$OUTPUT_DIR"
-
 # File paths
+# Add "re-scan" prefix and timestamp to output files when doing a rescan (to preserve history)
+RESCAN_PREFIX=""
+TIMESTAMP=""
+if [[ -n "$USE_CACHED_REACT" || -n "$USE_CACHED_SUBS" ]]; then
+    RESCAN_PREFIX="re-scan_"
+    TIMESTAMP="_$(date +%Y%m%d_%H%M%S)"
+fi
+
 SUBS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_subs.txt"
 HTTPX_JSON="${OUTPUT_DIR}/${PROGRAM_NAME}_httpx.json"
 REACT_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_react.txt"
-RESULTS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_results.json"
-CVE_ENRICHED_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_cve_enriched.json"
-REPORTS_DIR="${OUTPUT_DIR}/${PROGRAM_NAME}_reports"
+RESULTS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_${RESCAN_PREFIX}results${TIMESTAMP}.json"
+CVE_ENRICHED_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_${RESCAN_PREFIX}cve_enriched${TIMESTAMP}.json"
+REPORTS_DIR="${OUTPUT_DIR}/${PROGRAM_NAME}_${RESCAN_PREFIX}reports${TIMESTAMP}"
 
 # Mask credentials for display
 MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
@@ -224,10 +258,12 @@ echo ""
 if [[ -n "$USE_CACHED_REACT" ]]; then
     echo -e "[*] Mode: ${GREEN}RESCAN (using cached React endpoints)${NC}"
     echo -e "[*] React file: ${YELLOW}$USE_CACHED_REACT${NC}"
+    echo -e "[*] Output files will be timestamped to preserve history"
     DOMAIN_COUNT="N/A"
 elif [[ -n "$USE_CACHED_SUBS" ]]; then
     echo -e "[*] Mode: ${GREEN}RESCAN (using cached subdomains)${NC}"
     echo -e "[*] Subs file: ${YELLOW}$USE_CACHED_SUBS${NC}"
+    echo -e "[*] Output files will be timestamped to preserve history"
     DOMAIN_COUNT="N/A"
 else
     echo -e "[*] Mode: ${CYAN}FULL SCAN${NC}"
@@ -251,7 +287,10 @@ if [[ -n "$USE_CACHED_REACT" ]]; then
     SUBDOMAIN_COUNT="N/A"
 elif [[ -n "$USE_CACHED_SUBS" ]]; then
     # Use cached subdomains file
-    cp "$USE_CACHED_SUBS" "$SUBS_FILE"
+    # Only copy if source and destination are different
+    if [[ "$USE_CACHED_SUBS" != "$SUBS_FILE" ]]; then
+        cp "$USE_CACHED_SUBS" "$SUBS_FILE"
+    fi
     SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")
     echo -e "      ${GREEN}✓ Using $SUBDOMAIN_COUNT cached subdomains${NC}"
 else
@@ -278,7 +317,10 @@ echo -e "${YELLOW}[2/5] Detecting React/Next.js sites with httpx...${NC}"
 
 if [[ -n "$USE_CACHED_REACT" ]]; then
     # Use cached React endpoints file
-    cp "$USE_CACHED_REACT" "$REACT_FILE"
+    # Only copy if source and destination are different
+    if [[ "$USE_CACHED_REACT" != "$REACT_FILE" ]]; then
+        cp "$USE_CACHED_REACT" "$REACT_FILE"
+    fi
     REACT_COUNT=$(wc -l < "$REACT_FILE")
     echo -e "      ${GREEN}✓ Using $REACT_COUNT cached React endpoints${NC}"
 elif [[ "$SUBDOMAIN_COUNT" == "0" ]]; then

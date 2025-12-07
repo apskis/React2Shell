@@ -37,9 +37,11 @@ usage() {
     echo "  OUTPUT_PREFIX    Prefix for output files (e.g., 'google-ai')"
     echo ""
     echo "Cache/Resume Options (skip discovery stages):"
-    echo "  --use-subs FILE  Skip subfinder, use cached subdomains file"
-    echo "  --use-react FILE Skip subfinder+httpx, use cached React endpoints"
-    echo "                   (Most common for re-scanning with cached results)"
+    echo "  --use-subs [FILE]  Skip subfinder, use cached subdomains file"
+    echo "                     (If FILE omitted, uses results/OUTPUT_PREFIX_subs.txt)"
+    echo "  --use-react [FILE] Skip subfinder+httpx, use cached React endpoints"
+    echo "                     (If FILE omitted, uses results/OUTPUT_PREFIX_react.txt)"
+    echo "                     (Most common for re-scanning with cached results)"
     echo ""
     echo "Options:"
     echo "  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)"
@@ -70,6 +72,8 @@ usage() {
     echo "  $0 google_domains.txt google-ai"
     echo ""
     echo "  # RE-SCAN using cached React endpoints (skip subfinder+httpx)"
+    echo "  $0 google-ai --use-react"
+    echo "  # Or specify a custom path:"
     echo "  $0 google-ai --use-react results/google-ai_react.txt"
     echo ""
     echo "  # RE-SCAN using cached subdomains (skip subfinder only)"
@@ -173,20 +177,26 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --use-subs)
-            if [[ -z "$2" ]]; then
-                echo -e "${RED}Error: --use-subs requires a file path${NC}"
-                usage
+            # File path is optional - if not provided, use standard output path
+            if [[ -n "$2" && "$2" != -* ]]; then
+                USE_CACHED_SUBS="$2"
+                shift 2
+            else
+                # Will be set after OUTPUT_PREFIX is known
+                USE_CACHED_SUBS="AUTO"
+                shift
             fi
-            USE_CACHED_SUBS="$2"
-            shift 2
             ;;
         --use-react)
-            if [[ -z "$2" ]]; then
-                echo -e "${RED}Error: --use-react requires a file path${NC}"
-                usage
+            # File path is optional - if not provided, use standard output path
+            if [[ -n "$2" && "$2" != -* ]]; then
+                USE_CACHED_REACT="$2"
+                shift 2
+            else
+                # Will be set after OUTPUT_PREFIX is known
+                USE_CACHED_REACT="AUTO"
+                shift
             fi
-            USE_CACHED_REACT="$2"
-            shift 2
             ;;
         -h|--help)
             usage
@@ -202,6 +212,14 @@ done
 if [[ -z "$OUTPUT_PREFIX" ]]; then
     echo -e "${RED}Error: Output prefix is required${NC}"
     usage
+fi
+
+# Auto-construct cache file paths if set to "AUTO"
+if [[ "$USE_CACHED_REACT" == "AUTO" ]]; then
+    USE_CACHED_REACT="${OUTPUT_DIR}/${OUTPUT_PREFIX}_react.txt"
+fi
+if [[ "$USE_CACHED_SUBS" == "AUTO" ]]; then
+    USE_CACHED_SUBS="${OUTPUT_DIR}/${OUTPUT_PREFIX}_subs.txt"
 fi
 
 # Validate cached files if specified
