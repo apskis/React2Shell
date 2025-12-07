@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.20
+# Version: v2.21
 #
 
 set -e
@@ -30,16 +30,22 @@ usage() {
     echo "  -p, --proxy URL        Rotating proxy URL"
     echo "  OR set PROXY env var:  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo ""
+    echo "Output Structure:"
+    echo "  Each scan creates a dedicated folder: {PROGRAM_NAME}-scan/"
+    echo "  All output files are stored inside this folder."
+    echo "  This allows organizing multiple bug bounty programs in one repo."
+    echo ""
     echo "Cache/Resume Options (skip discovery stages):"
-    echo "  --use-subs [FILE]      Skip subfinder, use cached subdomains file"
-    echo "                         (If FILE omitted, uses OUTPUT_DIR/NAME_subs.txt)"
-    echo "  --use-react [FILE]     Skip subfinder+httpx, use cached React endpoints"
-    echo "                         (If FILE omitted, uses OUTPUT_DIR/NAME_react.txt)"
+    echo "  --use-subs FILE        Skip subfinder, use cached subdomains file"
+    echo "  --use-react FILE       Skip subfinder+httpx, use cached React endpoints"
     echo "                         (Most common for re-scanning with cached results)"
+    echo ""
+    echo "  NOTE: For rescans, you MUST specify -o SCAN_FOLDER to indicate which"
+    echo "        program's folder to use (e.g., -o google-ai-scan)"
     echo ""
     echo "Options:"
     echo "  -t, --threads NUM      Number of threads (default: 50)"
-    echo "  -o, --output DIR       Output directory (default: current directory)"
+    echo "  -o, --output DIR       Output directory (default: {PROGRAM_NAME}-scan)"
     echo "  --depth N              Subdomain scanning depth (default: 1, max: 5)"
     echo "                         1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -l, --log              Enable logging to file (auto-named based on scan)"
@@ -49,23 +55,21 @@ usage() {
     echo "  -h, --help             Show this help message"
     echo ""
     echo "Examples:"
-    echo "  # Full scan from scratch"
+    echo "  # Full scan - creates google-ai-scan/ folder with all results"
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 -n google-ai -d google_domains.txt"
     echo ""
-    echo "  # Re-scan using cached React endpoints (skip subfinder+httpx)"
-    echo "  $0 -n google-ai --use-react"
-    echo "  # Or specify a custom path:"
-    echo "  $0 -n google-ai --use-react results/google-ai_react.txt"
+    echo "  # Re-scan using cached React endpoints (specify scan folder)"
+    echo "  $0 -n google-ai --use-react google-ai-scan/google-ai_react.txt -o google-ai-scan"
     echo ""
-    echo "  # Re-scan using cached subdomains (skip subfinder only)"
-    echo "  $0 -n google-ai --use-subs results/google-ai_subs.txt"
+    echo "  # Re-scan using cached subdomains"
+    echo "  $0 -n google-ai --use-subs google-ai-scan/google-ai_subs.txt -o google-ai-scan"
     exit 1
 }
 
 # Default values
 THREADS=50
-OUTPUT_DIR="."
+OUTPUT_DIR=""  # Will be set to {PROGRAM_NAME}-scan if not specified
 DEPTH=1
 ENABLE_LOG=false
 CA_CERT=""
@@ -122,25 +126,25 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --use-subs)
-            # File path is optional - if not provided, use standard output path
+            # File path is required for rescans (no auto-detection with multi-program support)
             if [[ -n "$2" && "$2" != -* ]]; then
                 USE_CACHED_SUBS="$2"
                 shift 2
             else
-                # Will be set after PROGRAM_NAME is known
-                USE_CACHED_SUBS="AUTO"
-                shift
+                echo -e "${RED}Error: --use-subs requires a file path${NC}"
+                echo -e "${YELLOW}Example: --use-subs google-ai-scan/google-ai_subs.txt${NC}"
+                exit 1
             fi
             ;;
         --use-react)
-            # File path is optional - if not provided, use standard output path
+            # File path is required for rescans (no auto-detection with multi-program support)
             if [[ -n "$2" && "$2" != -* ]]; then
                 USE_CACHED_REACT="$2"
                 shift 2
             else
-                # Will be set after PROGRAM_NAME is known
-                USE_CACHED_REACT="AUTO"
-                shift
+                echo -e "${RED}Error: --use-react requires a file path${NC}"
+                echo -e "${YELLOW}Example: --use-react google-ai-scan/google-ai_react.txt${NC}"
+                exit 1
             fi
             ;;
         -h|--help)
@@ -159,16 +163,21 @@ if [[ -z "$PROGRAM_NAME" ]]; then
     usage
 fi
 
-# Create output directory if needed (needed for auto-constructing paths)
-mkdir -p "$OUTPUT_DIR"
+# Set default output directory to {PROGRAM_NAME}-scan if not specified
+if [[ -z "$OUTPUT_DIR" ]]; then
+    OUTPUT_DIR="${PROGRAM_NAME}-scan"
+fi
 
-# Auto-construct cache file paths if set to "AUTO"
-if [[ "$USE_CACHED_REACT" == "AUTO" ]]; then
-    USE_CACHED_REACT="${OUTPUT_DIR}/${PROGRAM_NAME}_react.txt"
+# For rescans, show note about output folder
+if [[ -n "$USE_CACHED_REACT" || -n "$USE_CACHED_SUBS" ]]; then
+    if [[ "$OUTPUT_DIR" == "${PROGRAM_NAME}-scan" ]]; then
+        # User didn't explicitly set -o, inform them of the default
+        echo -e "${YELLOW}Note: Using default output folder '${OUTPUT_DIR}'${NC}"
+    fi
 fi
-if [[ "$USE_CACHED_SUBS" == "AUTO" ]]; then
-    USE_CACHED_SUBS="${OUTPUT_DIR}/${PROGRAM_NAME}_subs.txt"
-fi
+
+# Create output directory
+mkdir -p "$OUTPUT_DIR"
 
 # Validate cached files if specified
 if [[ -n "$USE_CACHED_REACT" ]]; then
@@ -249,7 +258,7 @@ MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║     Attack Surface Scanner v2.20 - CVE Correlation Mode       ║"
+echo "║     Attack Surface Scanner v2.21 - CVE Correlation Mode       ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -273,7 +282,8 @@ else
     echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
 fi
 
-echo -e "[*] Output prefix: ${YELLOW}$PROGRAM_NAME${NC}"
+echo -e "[*] Program name: ${YELLOW}$PROGRAM_NAME${NC}"
+echo -e "[*] Output folder: ${YELLOW}$OUTPUT_DIR/${NC}"
 echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
 echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""

@@ -1,6 +1,6 @@
 # React2Shell Scanner Playbook
 
-**Version:** v2.20
+**Version:** v2.21
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE). Detects vulnerable RSC frameworks: Next.js, React, React Router RSC, Vite RSC, Parcel RSC, RedwoodSDK, Waku.
 
@@ -132,7 +132,7 @@ source venv/bin/activate
 # 3. Create domains file
 echo "target.com" > domains.txt
 
-# 4. Run full scan (default depth: 1)
+# 4. Run full scan (creates scan-name-scan/ folder)
 ./fast_scan.sh domains.txt scan-name
 
 # With custom depth (2 = x.y.example.com, 3 = x.y.z.example.com, etc.)
@@ -144,9 +144,13 @@ echo "target.com" > domains.txt
 # 6. Reattach later
 screen -r react-scan
 
-# 7. View results
-ls results/scan-name_*
+# 7. View results (all files in dedicated folder)
+ls scan-name-scan/
 ```
+
+**Output Structure:**
+Each scan creates a dedicated folder: `{program-name}-scan/`
+This allows organizing multiple bug bounty programs in a single repository.
 
 **Note:** PROXY should already be set in `~/.bashrc` (see API Setup section). If not, set it before running the scan: `export PROXY="http://username:password@p.webshare.io:80"`
 
@@ -163,23 +167,27 @@ ls results/scan-name_*
 4. **CVE Correlate** → Map findings to known CVEs
 5. **Reports** → Bug bounty report generation
 
-#### Re-scanning with Cached Results (NEW in v2.20)
+#### Re-scanning with Cached Results
 
 Skip expensive discovery phases using cached results:
 
 ```bash
 # Re-scan using cached React endpoints (skips subfinder + httpx)
-./fast_scan.sh scan-name --use-react results/scan-name_react.txt
+# Must specify the scan folder with -o
+./fast_scan.sh scan-name --use-react scan-name-scan/scan-name_react.txt -o scan-name-scan
 
 # Re-scan using cached subdomains (skips subfinder only)
-./fast_scan.sh scan-name --use-subs results/scan-name_subs.txt
+./fast_scan.sh scan-name --use-subs scan-name-scan/scan-name_subs.txt -o scan-name-scan
 ```
 
 **Options:**
-- `--use-react`: Skips subfinder AND httpx (most common)
-- `--use-subs`: Skips subfinder only (still runs httpx)
+- `--use-react FILE`: Skips subfinder AND httpx (most common)
+- `--use-subs FILE`: Skips subfinder only (still runs httpx)
+- `-o FOLDER`: Specify the scan folder (required for rescans in multi-program repos)
 
 **Still runs:** Vulnerability scanner, CVE correlator, Report generator
+
+**Note:** For rescans, you must provide the explicit file path and output folder since multiple programs may be tracked in the same repository.
 
 #### Common Options
 
@@ -193,8 +201,8 @@ Skip expensive discovery phases using cached results:
 # Disable auth bypass testing (faster)
 ./fast_scan.sh domains.txt scan-name --no-auth-bypass
 
-# Custom output directory
-./fast_scan.sh domains.txt scan-name -o ./scans
+# Custom output folder (default: scan-name-scan/)
+./fast_scan.sh domains.txt scan-name -o custom-folder
 
 # Enable logging
 ./fast_scan.sh domains.txt scan-name -l
@@ -207,12 +215,13 @@ Skip expensive discovery phases using cached results:
 
 ```
 ╔═══════════════════════════════════════════════════════════════╗
-║     Fast React2Shell Scanner v2.20 - CVE Correlation Mode     ║
+║     Fast React2Shell Scanner v2.21 - CVE Correlation Mode     ║
 ╚═══════════════════════════════════════════════════════════════╝
 
 [*] Mode: FULL SCAN
 [*] Domains file: domains.txt
-[*] Output prefix: scan-name
+[*] Program name: scan-name
+[*] Output folder: scan-name-scan/
 [*] CVE Correlation: enabled
 [*] Auth Bypass Testing: enabled
 [*] NVD API Key: configured
@@ -273,20 +282,27 @@ python3 analyze_results.py -i results.json -o reports/ --confidence high
 
 ```
 Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX [OPTIONS]
-       ./fast_scan.sh OUTPUT_PREFIX --use-react FILE [OPTIONS]
+       ./fast_scan.sh OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [OPTIONS]
 
 Arguments:
   DOMAINS_FILE     Root domains file (one domain per line)
-  OUTPUT_PREFIX    Prefix for output files (e.g., 'scan-name')
+  OUTPUT_PREFIX    Program/target name (e.g., 'scan-name')
+                   Creates folder: OUTPUT_PREFIX-scan/
+
+Output Structure:
+  Each scan creates a dedicated folder: {OUTPUT_PREFIX}-scan/
+  All output files are stored inside this folder.
 
 Cache/Resume Options:
   --use-subs FILE  Skip subfinder, use cached subdomains file
   --use-react FILE Skip subfinder+httpx, use cached React endpoints
 
+  NOTE: For rescans, use -o to specify the target folder
+
 Options:
   -p, --proxy URL  Rotating proxy URL (or set PROXY env var)
   -t, --threads N  Number of threads (default: 50)
-  -o, --output DIR Output directory (default: results)
+  -o, --output DIR Output directory (default: OUTPUT_PREFIX-scan)
   -d, --depth N    Subdomain scanning depth (default: 1, max: 5)
   -l, --log        Enable logging to file
   --ca-cert FILE   Custom CA certificate for internal domains
@@ -302,11 +318,15 @@ Environment Variables:
 
 ```
 Usage: ./scan_program.sh -n NAME -d DOMAINS [-p PROXY] [OPTIONS]
-       ./scan_program.sh -n NAME --use-react FILE [-p PROXY] [OPTIONS]
+       ./scan_program.sh -n NAME --use-react FILE -o SCAN_FOLDER [-p PROXY] [OPTIONS]
 
 Required:
   -n, --name NAME      Program/company name
   -d, --domains FILE   Root domains file
+
+Output Structure:
+  Each scan creates a dedicated folder: {PROGRAM_NAME}-scan/
+  All output files are stored inside this folder.
 
 Proxy:
   -p, --proxy URL      Rotating proxy URL (or set PROXY env var)
@@ -315,9 +335,11 @@ Cache/Resume Options:
   --use-subs FILE      Skip subfinder, use cached subdomains file
   --use-react FILE     Skip subfinder+httpx, use cached React endpoints
 
+  NOTE: For rescans, use -o to specify the target folder
+
 Options:
   -t, --threads NUM    Number of threads (default: 50)
-  -o, --output DIR     Output directory (default: .)
+  -o, --output DIR     Output directory (default: {PROGRAM_NAME}-scan)
   --depth N            Subdomain scanning depth (default: 1, max: 5)
   -l, --log            Enable logging to file
   --ca-cert FILE       Custom CA certificate for internal domains
@@ -330,15 +352,29 @@ Options:
 
 ## Output Files
 
+All files are stored in the scan folder: `{program}-scan/`
+
 | File | Description |
 |------|-------------|
-| `{prefix}_subs.txt` | Discovered subdomains |
-| `{prefix}_httpx.json` | Tech detection results (JSON) |
-| `{prefix}_react.txt` | Filtered React/Next.js URLs |
-| `{prefix}_results.json` | Vulnerability scan results |
-| `{prefix}_cve_enriched.json` | CVE-enriched results (when correlation enabled) |
-| `{prefix}_reports/` | Bug bounty report files |
-| `{prefix}_scan_{timestamp}.log` | Scan log file (when `-l` flag is used) |
+| `{program}-scan/{program}_subs.txt` | Discovered subdomains |
+| `{program}-scan/{program}_httpx.json` | Tech detection results (JSON) |
+| `{program}-scan/{program}_react.txt` | Filtered React/Next.js URLs |
+| `{program}-scan/{program}_results.json` | Vulnerability scan results |
+| `{program}-scan/{program}_cve_enriched.json` | CVE-enriched results (when correlation enabled) |
+| `{program}-scan/{program}_reports/` | Bug bounty report files |
+| `{program}-scan/{program}_scan_{timestamp}.log` | Scan log file (when `-l` flag is used) |
+
+**Example structure for `google-ai`:**
+```
+google-ai-scan/
+├── google-ai_subs.txt
+├── google-ai_httpx.json
+├── google-ai_react.txt
+├── google-ai_results.json
+├── google-ai_cve_enriched.json
+├── google-ai_reports/
+└── google-ai_scan_20251207_143022.log
+```
 
 ---
 
@@ -425,35 +461,35 @@ domains.txt
 [1] subfinder -proxy $PROXY
     │
     ▼
-{prefix}_subs.txt (subdomains)
+{program}-scan/{program}_subs.txt (subdomains)
     │
     ▼
 [2] httpx -proxy $PROXY -tech-detect -json
     │
     ▼
-{prefix}_httpx.json (tech detection)
+{program}-scan/{program}_httpx.json (tech detection)
     │
     ▼
 [3] jq filter for React/Next.js + RSC frameworks
     │
     ▼
-{prefix}_react.txt (React/Next.js/RSC framework sites)
+{program}-scan/{program}_react.txt (React/Next.js/RSC framework sites)
     │
     ▼
 [4] react_scanner_proxy.py --proxy $PROXY
     │
     ▼
-{prefix}_results.json (vulnerability scan)
+{program}-scan/{program}_results.json (vulnerability scan)
     │
     ▼
 [5] cve_correlator.py (NVD API + local CVE database)
     │
     ▼
-{prefix}_cve_enriched.json (CVE-enriched results)
+{program}-scan/{program}_cve_enriched.json (CVE-enriched results)
     │
     ▼
 [6] analyze_results.py
     │
     ▼
-{prefix}_reports/ (bug bounty reports)
+{program}-scan/{program}_reports/ (bug bounty reports)
 ```

@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.20
+# Version: v2.21
 #
 
 set -e
@@ -22,7 +22,7 @@ PROXY_URL="${PROXY:-}"
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Fast React2Shell Scanner v2.20 - CVE Correlation Mode     ║"
+    echo "║     Fast React2Shell Scanner v2.21 - CVE Correlation Mode     ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -30,23 +30,30 @@ print_banner() {
 # Print usage
 usage() {
     echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL] [OPTIONS]"
-    echo "       $0 OUTPUT_PREFIX --use-react FILE [-p PROXY_URL] [OPTIONS]"
+    echo "       $0 OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [-p PROXY_URL] [OPTIONS]"
     echo ""
     echo "Arguments:"
     echo "  DOMAINS_FILE     Root domains file (one domain per line)"
-    echo "  OUTPUT_PREFIX    Prefix for output files (e.g., 'google-ai')"
+    echo "  OUTPUT_PREFIX    Program/target name (e.g., 'google-ai')"
+    echo "                   Creates folder: OUTPUT_PREFIX-scan/"
+    echo ""
+    echo "Output Structure:"
+    echo "  Each scan creates a dedicated folder: {OUTPUT_PREFIX}-scan/"
+    echo "  All output files are stored inside this folder."
+    echo "  This allows organizing multiple bug bounty programs in one repo."
     echo ""
     echo "Cache/Resume Options (skip discovery stages):"
-    echo "  --use-subs [FILE]  Skip subfinder, use cached subdomains file"
-    echo "                     (If FILE omitted, uses results/OUTPUT_PREFIX_subs.txt)"
-    echo "  --use-react [FILE] Skip subfinder+httpx, use cached React endpoints"
-    echo "                     (If FILE omitted, uses results/OUTPUT_PREFIX_react.txt)"
+    echo "  --use-subs FILE    Skip subfinder, use cached subdomains file"
+    echo "  --use-react FILE   Skip subfinder+httpx, use cached React endpoints"
     echo "                     (Most common for re-scanning with cached results)"
+    echo ""
+    echo "  NOTE: For rescans, you MUST specify -o SCAN_FOLDER to indicate which"
+    echo "        program's folder to use (e.g., -o google-ai-scan)"
     echo ""
     echo "Options:"
     echo "  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)"
     echo "  -t, --threads N  Number of threads (default: 50)"
-    echo "  -o, --output DIR Output directory (default: results)"
+    echo "  -o, --output DIR Output directory (default: OUTPUT_PREFIX-scan)"
     echo "  -d, --depth N    Subdomain scanning depth (default: 1, max: 5)"
     echo "                   1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -l, --log        Enable logging to file (saves all output)"
@@ -67,17 +74,15 @@ usage() {
     echo "    $0 domains.txt mycompany -p \"http://user:pass@p.webshare.io:80\""
     echo ""
     echo "Examples:"
-    echo "  # Full scan with CVE correlation (default)"
+    echo "  # Full scan - creates google-ai-scan/ folder with all results"
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 google_domains.txt google-ai"
     echo ""
-    echo "  # RE-SCAN using cached React endpoints (skip subfinder+httpx)"
-    echo "  $0 google-ai --use-react"
-    echo "  # Or specify a custom path:"
-    echo "  $0 google-ai --use-react results/google-ai_react.txt"
+    echo "  # RE-SCAN using cached React endpoints (specify scan folder)"
+    echo "  $0 google-ai --use-react google-ai-scan/google-ai_react.txt -o google-ai-scan"
     echo ""
-    echo "  # RE-SCAN using cached subdomains (skip subfinder only)"
-    echo "  $0 google-ai --use-subs results/google-ai_subs.txt"
+    echo "  # RE-SCAN using cached subdomains"
+    echo "  $0 google-ai --use-subs google-ai-scan/google-ai_subs.txt -o google-ai-scan"
     echo ""
     echo "  # Scan with NVD API for live CVE lookups"
     echo "  export NVD_API_KEY=\"your-api-key\""
@@ -97,7 +102,7 @@ usage() {
 
 # Default values
 THREADS=50
-OUTPUT_DIR="results"
+OUTPUT_DIR=""  # Will be set to {OUTPUT_PREFIX}-scan if not specified
 DEPTH=1
 ENABLE_LOG=false
 CA_CERT=""
@@ -177,25 +182,25 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --use-subs)
-            # File path is optional - if not provided, use standard output path
+            # File path is required for rescans (no auto-detection with multi-program support)
             if [[ -n "$2" && "$2" != -* ]]; then
                 USE_CACHED_SUBS="$2"
                 shift 2
             else
-                # Will be set after OUTPUT_PREFIX is known
-                USE_CACHED_SUBS="AUTO"
-                shift
+                echo -e "${RED}Error: --use-subs requires a file path${NC}"
+                echo -e "${YELLOW}Example: --use-subs google-ai-scan/google-ai_subs.txt${NC}"
+                exit 1
             fi
             ;;
         --use-react)
-            # File path is optional - if not provided, use standard output path
+            # File path is required for rescans (no auto-detection with multi-program support)
             if [[ -n "$2" && "$2" != -* ]]; then
                 USE_CACHED_REACT="$2"
                 shift 2
             else
-                # Will be set after OUTPUT_PREFIX is known
-                USE_CACHED_REACT="AUTO"
-                shift
+                echo -e "${RED}Error: --use-react requires a file path${NC}"
+                echo -e "${YELLOW}Example: --use-react google-ai-scan/google-ai_react.txt${NC}"
+                exit 1
             fi
             ;;
         -h|--help)
@@ -214,12 +219,18 @@ if [[ -z "$OUTPUT_PREFIX" ]]; then
     usage
 fi
 
-# Auto-construct cache file paths if set to "AUTO"
-if [[ "$USE_CACHED_REACT" == "AUTO" ]]; then
-    USE_CACHED_REACT="${OUTPUT_DIR}/${OUTPUT_PREFIX}_react.txt"
+# Set default output directory to {OUTPUT_PREFIX}-scan if not specified
+if [[ -z "$OUTPUT_DIR" ]]; then
+    OUTPUT_DIR="${OUTPUT_PREFIX}-scan"
 fi
-if [[ "$USE_CACHED_SUBS" == "AUTO" ]]; then
-    USE_CACHED_SUBS="${OUTPUT_DIR}/${OUTPUT_PREFIX}_subs.txt"
+
+# For rescans, validate that -o is explicitly provided (required for multi-program repos)
+if [[ -n "$USE_CACHED_REACT" || -n "$USE_CACHED_SUBS" ]]; then
+    if [[ "$OUTPUT_DIR" == "${OUTPUT_PREFIX}-scan" ]]; then
+        # User didn't explicitly set -o, warn them
+        echo -e "${YELLOW}Note: Using default output folder '${OUTPUT_DIR}'${NC}"
+        echo -e "${YELLOW}For multi-program repos, use -o to specify the target folder${NC}"
+    fi
 fi
 
 # Validate cached files if specified
@@ -325,7 +336,8 @@ else
     echo -e "[*] Mode: ${CYAN}FULL SCAN${NC}"
     echo -e "[*] Domains file: ${YELLOW}$DOMAINS_FILE${NC}"
 fi
-echo -e "[*] Output prefix: ${YELLOW}$OUTPUT_PREFIX${NC}"
+echo -e "[*] Program name: ${YELLOW}$OUTPUT_PREFIX${NC}"
+echo -e "[*] Output folder: ${YELLOW}$OUTPUT_DIR/${NC}"
 echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""
 
