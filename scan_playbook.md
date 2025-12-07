@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.17
+**Version:** v2.18
 
 **Framework Coverage:**
 - Next.js (primary target)
@@ -152,12 +152,14 @@ This runs the complete 5-stage pipeline:
 
 ```
 ╔═══════════════════════════════════════════════════════════════╗
-║     Fast React2Shell Scanner v2.17 - CVE Correlation Mode     ║
+║       React2Shell Scanner v2.18 - UPDATED December 2025      ║
+║    Auth Bypass • CVE Correlation • Bandwidth Optimization    ║
 ╚═══════════════════════════════════════════════════════════════╝
 
 [*] Domains file: domains.txt
 [*] Output prefix: mycompany
 [*] CVE Correlation: enabled
+[*] Auth Bypass Testing: enabled
 [*] NVD API Key: configured
 [!] Active APT exploitation ongoing (Dec 2025)
 
@@ -170,6 +172,7 @@ This runs the complete 5-stage pipeline:
 [3/5] Scanning for CVE-2025-55182 (React2Shell)...
 [+] Using rotating proxy endpoint
     http://****:****@p.webshare.io:80
+[+] Auth bypass testing: enabled
 
 [4/5] Correlating findings with CVE database...
       Using NVD API for live CVE lookups
@@ -182,6 +185,7 @@ Summary:
   • Total subdomains:     147
   • React/Next.js sites:  23
   • Vulnerable sites:     3
+  • Auth bypasses found:  2
   • Related CVEs:         5
 ```
 
@@ -387,6 +391,7 @@ Options:
   -l, --log        Enable logging to file (saves all output for auditing)
   --ca-cert FILE   Custom CA certificate for internal/corporate domains
   --no-correlate   Disable CVE correlation (enabled by default)
+  --no-auth-bypass Disable auth bypass testing (faster but may miss protected endpoints)
 
 Environment Variables:
   PROXY            Proxy URL (e.g., http://user:pass@p.webshare.io:80)
@@ -394,12 +399,15 @@ Environment Variables:
   NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)
 
 Examples:
-  # Full scan with CVE correlation (default, recommended)
+  # Full scan with CVE correlation and auth bypass (default, recommended)
   export NVD_API_KEY="your-api-key"
   ./fast_scan.sh domains.txt scan-name
 
   # Scan without CVE correlation
   ./fast_scan.sh domains.txt scan-name --no-correlate
+
+  # Faster scan without auth bypass testing
+  ./fast_scan.sh domains.txt scan-name --no-auth-bypass
 
   # Depth 2 with CVE correlation
   ./fast_scan.sh domains.txt scan-name -d 2
@@ -421,6 +429,7 @@ What it does:
      - subfinder → httpx -tech-detect → jq → scanner → CVE correlate → reports
   4. All traffic automatically proxied through PROXY environment variable
   5. CVE correlation enabled by default (uses NVD_API_KEY if available)
+  6. Auth bypass testing enabled by default (tries bypasses on 400/401/403)
 ```
 
 ### scan_program.sh
@@ -444,17 +453,21 @@ Options:
   --ca-cert FILE       Custom CA certificate for internal domains
   --correlate-cves     Enable CVE correlation with NVD database
   --no-correlate       Disable CVE correlation
+  --no-auth-bypass     Disable auth bypass testing (faster scans)
 
 Environment Variables:
   NVD_API_KEY          NVD API key for live CVE lookups (optional)
 
 Examples:
-  # Full scan with CVE correlation
+  # Full scan with CVE correlation and auth bypass (default)
   export NVD_API_KEY="your-api-key"
   ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --correlate-cves
 
   # Scan without CVE correlation
   ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --no-correlate
+
+  # Faster scan without auth bypass testing
+  ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --no-auth-bypass
 ```
 
 ### react_scanner_proxy.py
@@ -472,17 +485,30 @@ Examples:
 --ca-cert FILE       Custom CA certificate bundle for internal domains
 --verify-ssl         Enable SSL verification (default: disabled for scanning)
 
-Bandwidth Optimization (NEW in v2.17):
+Bandwidth Optimization (v2.17):
 --skip-internal      Skip internal domains (.test., .internal., etc.) - enabled by default
 --no-skip-internal   Disable skipping internal domains (scan everything)
 --no-cache           Disable response caching (not recommended)
 
-CVE Correlation (NEW in v2.17):
+CVE Correlation (v2.17):
 --correlate-cves     Correlate findings with CVE database after scan
 --nvd-api-key KEY    NVD API key for CVE lookups (or set NVD_API_KEY env var)
 
+Auth Bypass Testing (NEW in v2.18):
+--auth-bypass        Enable auth bypass testing on RSC endpoints (default: enabled)
+--no-auth-bypass     Disable auth bypass testing (faster but may miss protected endpoints)
+
+Auth bypass testing automatically tries 50+ bypass techniques when RSC endpoints return
+400/401/403 status codes, including:
+  - Path manipulation (trailing slash, null byte, double slash, encoding)
+  - Header injection (X-Original-URL, X-Forwarded-For, Host override)
+  - HTTP method variation (GET, PUT, PATCH, OPTIONS)
+  - Content-Type variation
+  - Next.js specific headers (Next-Action, RSC, Next-Router-State-Tree)
+  - Alternative endpoint discovery
+
 Examples:
-  # Basic scan (uses 20 second timeout by default)
+  # Basic scan with auth bypass (default, recommended)
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
 
   # Scan with CVE correlation (recommended)
@@ -491,6 +517,9 @@ Examples:
   # Scan with NVD API for live CVE lookups
   export NVD_API_KEY="your-api-key"
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --correlate-cves
+
+  # Faster scan without auth bypass testing
+  python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --no-auth-bypass
 
   # Force scan internal domains (normally skipped)
   python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" --no-skip-internal -v -o results.json
@@ -728,6 +757,75 @@ These errors typically occur when scanning internal corporate domains (e.g., `*.
    - Export from browser: Settings → Security → Certificates → Authorities → Export
 
 **Note:** The scanner now provides specific guidance in the warning messages to help diagnose SSL issues.
+
+---
+
+## Auth Bypass Testing (NEW in v2.18)
+
+The scanner now automatically tries authentication bypass techniques when RSC endpoints return 400, 401, or 403 status codes. This helps detect React RCE vulnerabilities that may be hidden behind authentication.
+
+### How It Works
+
+When the scanner encounters an RSC endpoint that returns:
+- **401 Unauthorized** - Endpoint requires authentication
+- **403 Forbidden** - Access is blocked
+- **400 Bad Request** (without Flight protocol markers) - May indicate auth issues
+
+It automatically tests 50+ bypass techniques including:
+
+| Category | Techniques |
+|----------|------------|
+| **Path Manipulation** | Trailing slash, null byte (%00), double slash, encoding, case variation |
+| **Header Injection** | X-Original-URL, X-Rewrite-URL, X-Forwarded-For, Host override |
+| **HTTP Methods** | GET, PUT, PATCH, OPTIONS instead of POST |
+| **Content-Type** | application/json, text/plain, application/xml, empty |
+| **Next.js Headers** | Next-Action, RSC, Next-Router-State-Tree, Next-Router-Prefetch |
+| **Alt Endpoints** | /api/__nextjs_action, /_rsc, /api/rsc, /api/invoke |
+
+### Confidence Scoring
+
+Auth bypass findings affect the vulnerability confidence score:
+
+| Finding | Score Impact |
+|---------|--------------|
+| Auth bypass + Flight protocol confirmed | **+30** (CRITICAL) |
+| Auth bypass found (no RSC markers) | **+15** |
+| RSC endpoints protected by auth | **+5** |
+
+### Usage
+
+```bash
+# Default: Auth bypass enabled (recommended)
+python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json
+
+# Disable auth bypass for faster scanning
+python3 react_scanner_proxy.py -f targets.txt --proxy "$PROXY" -v -o results.json --no-auth-bypass
+```
+
+### Output
+
+When auth bypasses are found, the scanner shows:
+
+```
+[INFO] Auth blocked (403) on /_next/rsc - trying bypasses...
+[INFO] Testing 50 auth bypass techniques for /_next/rsc...
+[✓] AUTH BYPASS + RSC: Path: Trailing slash - HTTP 200
+[CRITICAL] Flight protocol confirmed on bypassed endpoint!
+[AUTH BYPASS] Found 2 bypass(es) for /_next/rsc
+
+Auth Bypass Testing:
+  - Total bypass attempts: 150
+  - Successful bypasses: 2
+  - Targets with bypasses found: 1
+  - Targets with RSC via bypass: 1
+```
+
+### When to Disable
+
+Use `--no-auth-bypass` when:
+- You need faster scans and don't care about auth-protected endpoints
+- The target doesn't use authentication
+- You're doing initial triage and want quick results
 
 ---
 
