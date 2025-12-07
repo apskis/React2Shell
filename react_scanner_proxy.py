@@ -208,6 +208,8 @@ class DeadHostTracker:
     def __init__(self):
         self.dead_hosts = set()
         self.internal_hosts = set()
+        self.proxy_blocked_hosts = {}  # host -> reason mapping for proxy-level blocks
+        self.app_blocked_hosts = {}    # host -> status_code for application-level 403s
         self._lock = threading.Lock()
 
     def is_dead(self, host: str) -> bool:
@@ -234,13 +236,41 @@ class DeadHostTracker:
                 return True
         return False
 
+    def mark_proxy_blocked(self, host: str, reason: str = "client_connect_forbidden_host"):
+        """Mark a host as blocked at proxy level (Webshare/proxy service block)"""
+        with self._lock:
+            self.proxy_blocked_hosts[host] = reason
+            self.dead_hosts.add(host)  # Also mark as dead to skip future requests
+
+    def mark_app_blocked(self, host: str, status_code: int = 403):
+        """Mark a host as blocked at application level (target returns 401/403)"""
+        with self._lock:
+            self.app_blocked_hosts[host] = status_code
+
+    def is_proxy_blocked(self, host: str) -> bool:
+        """Check if host is blocked at proxy level"""
+        with self._lock:
+            return host in self.proxy_blocked_hosts
+
     def get_stats(self) -> dict:
         """Get tracking statistics"""
         with self._lock:
             return {
                 'dead_hosts': len(self.dead_hosts),
-                'internal_hosts': len(self.internal_hosts)
+                'internal_hosts': len(self.internal_hosts),
+                'proxy_blocked_hosts': len(self.proxy_blocked_hosts),
+                'app_blocked_hosts': len(self.app_blocked_hosts)
             }
+
+    def get_proxy_blocked_summary(self) -> dict:
+        """Get summary of proxy-blocked hosts with reasons"""
+        with self._lock:
+            return dict(self.proxy_blocked_hosts)
+
+    def get_app_blocked_summary(self) -> dict:
+        """Get summary of application-blocked hosts"""
+        with self._lock:
+            return dict(self.app_blocked_hosts)
 
 
 def mask_credentials(url):
@@ -754,6 +784,29 @@ class ReactScanner:
                     time.sleep(wait_time)
                     continue
 
+                # Check for PROXY-LEVEL 403 (distinct from application 403)
+                # These are blocks from the proxy service itself, not the target
+                if response.status_code == 403 and proxies:
+                    try:
+                        response_text = response.text.lower()
+                        # Webshare and common proxy error indicators
+                        proxy_block_indicators = [
+                            'client_connect_forbidden_host',
+                            'forbidden by proxy',
+                            'proxy connection refused',
+                            'cannot be accessed via',
+                            'blocked by proxy',
+                            'proxy_connection_refused',
+                        ]
+                        for indicator in proxy_block_indicators:
+                            if indicator in response_text:
+                                self.dead_host_tracker.mark_proxy_blocked(host, indicator)
+                                self.log(f"PROXY BLOCKED: {host} - {indicator} (not application 403)", "WARN")
+                                self._proxy_blocked_count = getattr(self, '_proxy_blocked_count', 0) + 1
+                                return None  # Skip this host - proxy won't connect to it
+                    except Exception:
+                        pass  # If we can't read response, continue normally
+
                 # Cache successful response if caching enabled
                 if use_cache and self.response_cache and response.status_code == 200:
                     self.response_cache.set(url, response)
@@ -786,7 +839,26 @@ class ReactScanner:
                     time.sleep(2)
                     continue
 
-            except requests.exceptions.ProxyError:
+            except requests.exceptions.ProxyError as e:
+                error_str = str(e).lower()
+                # Check for proxy-level blocks (Webshare forbidden host errors)
+                proxy_block_indicators = [
+                    'client_connect_forbidden_host',
+                    'forbidden by proxy',
+                    'cannot be accessed via',
+                ]
+                is_proxy_block = False
+                for indicator in proxy_block_indicators:
+                    if indicator in error_str:
+                        self.dead_host_tracker.mark_proxy_blocked(host, indicator)
+                        self.log(f"PROXY BLOCKED: {host} - {indicator} (host unreachable via proxy)", "WARN")
+                        self._proxy_blocked_count = getattr(self, '_proxy_blocked_count', 0) + 1
+                        is_proxy_block = True
+                        break
+
+                if is_proxy_block:
+                    return None  # Don't retry - proxy won't connect to this host
+
                 self.log(f"Proxy error (attempt {attempt + 1}/{max_retries})", "WARN")
                 if self.proxy_manager and proxies:
                     self.proxy_manager.mark_dead(proxies)
@@ -1322,6 +1394,12 @@ class ReactScanner:
             # Check for auth-blocked responses - trigger auth bypass
             if status_code in [401, 403] and self.enable_auth_bypass:
                 self.log(f"Auth blocked ({status_code}) on {endpoint} - trying bypasses...", "INFO")
+                # Track as application-level block (distinct from proxy-level blocks)
+                try:
+                    parsed_host = urlparse(url).netloc
+                    self.dead_host_tracker.mark_app_blocked(parsed_host, status_code)
+                except Exception:
+                    pass
                 auth_bypass_results['tested'] = True
                 auth_bypass_results['endpoints_requiring_auth'].append({
                     'endpoint': endpoint,
@@ -3308,6 +3386,23 @@ Examples:
     dead_stats = scanner.dead_host_tracker.get_stats()
     print(f"  - Hosts marked dead: {dead_stats['dead_hosts']}")
     print(f"  - Internal hosts detected: {dead_stats['internal_hosts']}")
+
+    # Proxy-blocked vs Application-blocked hosts
+    proxy_blocked_count = dead_stats.get('proxy_blocked_hosts', 0)
+    app_blocked_count = dead_stats.get('app_blocked_hosts', 0)
+    if proxy_blocked_count > 0 or app_blocked_count > 0:
+        print(f"\nBlocked Host Analysis:")
+        print(f"  - PROXY-BLOCKED (unreachable via proxy): {proxy_blocked_count}")
+        print(f"  - APP-BLOCKED (target returned 401/403): {app_blocked_count}")
+
+        # List proxy-blocked hosts if any (these require different approach)
+        if proxy_blocked_count > 0:
+            proxy_blocked_summary = scanner.dead_host_tracker.get_proxy_blocked_summary()
+            print(f"\n  [!] Proxy-Blocked Hosts (try without proxy or different provider):")
+            for host, reason in list(proxy_blocked_summary.items())[:10]:  # Show first 10
+                print(f"      - {host}: {reason}")
+            if proxy_blocked_count > 10:
+                print(f"      ... and {proxy_blocked_count - 10} more")
 
     # Auth bypass stats
     if scanner.enable_auth_bypass:
