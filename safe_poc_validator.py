@@ -2,8 +2,14 @@
 """
 Safe React2Shell PoC Validator - For bug bounty submission evidence
 
-Version: v2.17
+Version: v2.18
 Updated: December 2025
+
+v2.18 Changes:
+- Added --researcher flag for configurable bug bounty handle
+- Expanded WAF detection (Imperva, F5, Sucuri, Barracuda, Fastly, ModSecurity)
+- Added setup_proxy helper for cleaner proxy configuration
+- Added sys.exit codes for CLI integration
 
 v2.17 Changes:
 - Added user-agent rotation (matches scanner style)
@@ -24,7 +30,7 @@ import urllib3
 import random
 import re
 import os
-import ssl
+import sys
 from datetime import datetime
 import socket
 
@@ -103,6 +109,22 @@ def get_local_ip():
         return 'unknown'
 
 
+def setup_proxy(proxy_arg=None):
+    """
+    Setup proxy configuration from argument or environment variables.
+    Returns (proxies_dict, proxy_url, source) tuple.
+    """
+    if proxy_arg:
+        return {'http': proxy_arg, 'https': proxy_arg}, proxy_arg, "argument"
+    elif os.environ.get('PROXY'):
+        proxy = os.environ.get('PROXY')
+        return {'http': proxy, 'https': proxy}, proxy, "PROXY env"
+    elif os.environ.get('HTTP_PROXY'):
+        proxy = os.environ.get('HTTP_PROXY')
+        return {'http': proxy, 'https': os.environ.get('HTTPS_PROXY', proxy)}, proxy, "HTTP_PROXY env"
+    return None, None, None
+
+
 def check_waf_protection(url, proxies=None, timeout=10):
     """Check if target has WAF protection"""
     try:
@@ -114,22 +136,52 @@ def check_waf_protection(url, proxies=None, timeout=10):
             headers={'User-Agent': get_random_user_agent()}
         )
         headers = response.headers
+        server_header = headers.get('Server', '').lower()
+        all_headers_str = ' '.join(f"{k}:{v}" for k, v in headers.items()).lower()
 
         waf_detected = False
         waf_type = "None"
 
-        if 'cloudflare' in headers.get('Server', '').lower() or 'cf-ray' in headers:
+        # Cloudflare
+        if 'cloudflare' in server_header or 'cf-ray' in headers:
             waf_detected = True
             waf_type = "Cloudflare (Has React2Shell protection as of Dec 2025)"
-        elif 'x-amz-cf-id' in headers or 'x-amzn-requestid' in headers:
+        # AWS WAF/CloudFront
+        elif 'x-amz-cf-id' in headers or 'x-amzn-requestid' in headers or 'awselb' in server_header:
             waf_detected = True
-            waf_type = "AWS WAF (Has React2Shell protection as of Dec 2025)"
-        elif any('goog' in str(k).lower() for k in headers.keys()):
+            waf_type = "AWS WAF/CloudFront (Has React2Shell protection as of Dec 2025)"
+        # Google Cloud Armor
+        elif any('goog' in str(k).lower() for k in headers.keys()) or 'gfe' in server_header:
             waf_detected = True
             waf_type = "Google Cloud Armor (Has React2Shell protection as of Dec 2025)"
-        elif 'akamai' in headers.get('Server', '').lower():
+        # Akamai
+        elif 'akamai' in server_header or 'akamaighost' in all_headers_str:
             waf_detected = True
             waf_type = "Akamai (Protection available)"
+        # Imperva/Incapsula
+        elif 'incap' in all_headers_str or 'visid_incap' in all_headers_str or 'imperva' in all_headers_str:
+            waf_detected = True
+            waf_type = "Imperva/Incapsula WAF"
+        # F5 BIG-IP
+        elif 'big-ip' in server_header or 'bigipserver' in all_headers_str or 'f5' in server_header:
+            waf_detected = True
+            waf_type = "F5 BIG-IP WAF"
+        # Sucuri
+        elif 'sucuri' in all_headers_str or 'x-sucuri' in headers:
+            waf_detected = True
+            waf_type = "Sucuri WAF"
+        # Barracuda
+        elif 'barracuda' in all_headers_str or 'barra_counter_session' in all_headers_str:
+            waf_detected = True
+            waf_type = "Barracuda WAF"
+        # Fastly
+        elif 'fastly' in all_headers_str or 'x-served-by' in headers:
+            waf_detected = True
+            waf_type = "Fastly CDN/WAF"
+        # ModSecurity
+        elif 'mod_security' in all_headers_str or 'modsecurity' in all_headers_str:
+            waf_detected = True
+            waf_type = "ModSecurity WAF"
 
         return {
             'protected': waf_detected,
@@ -161,7 +213,7 @@ def handle_ssl_error(e, url):
         print(f"    [!] SSL/Connection Error: {str(e)[:100]}")
 
 
-def safe_validation(target_url, callback_url=None, proxy=None, timeout=15, ca_cert=None):
+def safe_validation(target_url, callback_url=None, proxy=None, timeout=15, ca_cert=None, researcher='apskis'):
     """
     Safe validation that respects WAF protection
     """
@@ -171,19 +223,7 @@ def safe_validation(target_url, callback_url=None, proxy=None, timeout=15, ca_ce
     print(f"{'='*60}")
 
     # Setup proxy from argument or environment variable
-    proxies = None
-    proxy_source = None
-    if proxy:
-        proxies = {'http': proxy, 'https': proxy}
-        proxy_source = "argument"
-    elif os.environ.get('PROXY'):
-        proxy = os.environ.get('PROXY')
-        proxies = {'http': proxy, 'https': proxy}
-        proxy_source = "PROXY env"
-    elif os.environ.get('HTTP_PROXY'):
-        proxy = os.environ.get('HTTP_PROXY')
-        proxies = {'http': proxy, 'https': os.environ.get('HTTPS_PROXY', proxy)}
-        proxy_source = "HTTP_PROXY env"
+    proxies, proxy, proxy_source = setup_proxy(proxy)
 
     if proxies:
         print(f"[+] Using proxy: {mask_credentials(proxy)} (from {proxy_source})")
@@ -229,8 +269,8 @@ def safe_validation(target_url, callback_url=None, proxy=None, timeout=15, ca_ce
         'iso_timestamp': timestamp,
         'public_ip': public_ip,
         'local_ip': local_ip,
-        'researcher': 'apskis',
-        'scanner_version': 'v2.17',
+        'researcher': researcher,
+        'scanner_version': 'v2.18',
         'proxy_used': mask_credentials(proxy) if proxy else None,
         'endpoints': []
     }
@@ -257,7 +297,7 @@ def safe_validation(target_url, callback_url=None, proxy=None, timeout=15, ca_ce
                     'Content-Type': 'text/x-component',
                     'User-Agent': user_agent,
                     'X-Security-Research': 'true',
-                    'X-Bug-Bounty-Handle': 'apskis',
+                    'X-Bug-Bounty-Handle': researcher,
                     'X-Timestamp': timestamp,
                     'X-Public-IP': public_ip
                 },
@@ -369,7 +409,7 @@ def safe_validation(target_url, callback_url=None, proxy=None, timeout=15, ca_ce
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Safe React2Shell PoC Validator v2.17 - Dec 2025',
+        description='Safe React2Shell PoC Validator v2.18 - Dec 2025',
         epilog='''
 Examples:
   # Basic (uses $PROXY if set):
@@ -381,6 +421,9 @@ Examples:
   # With output file:
   python3 safe_poc_validator.py -u https://target.com -o evidence.json
 
+  # With custom researcher handle:
+  python3 safe_poc_validator.py -u https://target.com --researcher myhandle
+
 NOTE: This is a SAFE validator. No exploitation is performed.
         ''',
         formatter_class=argparse.RawDescriptionHelpFormatter
@@ -391,12 +434,14 @@ NOTE: This is a SAFE validator. No exploitation is performed.
     parser.add_argument('-o', '--output', help='Save results JSON')
     parser.add_argument('--timeout', type=int, default=15, help='Request timeout in seconds (default: 15)')
     parser.add_argument('--ca-cert', help='CA certificate bundle for internal sites')
+    parser.add_argument('--researcher', default='apskis',
+                        help='Bug bounty handle for request headers (default: apskis)')
 
     args = parser.parse_args()
 
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║           Safe React2Shell PoC Validator v2.17                ║
+║           Safe React2Shell PoC Validator v2.18                ║
 ║                  UPDATED: December 6, 2025                    ║
 ╚═══════════════════════════════════════════════════════════════╝
 
@@ -405,7 +450,8 @@ NOTE: This is a SAFE validator. No exploitation is performed.
 [!] This validator performs SAFE, read-only tests only
     """)
 
-    results = safe_validation(args.url, args.callback, args.proxy, args.timeout, args.ca_cert)
+    results = safe_validation(args.url, args.callback, args.proxy, args.timeout, args.ca_cert, args.researcher)
+
     # Summary
     vulnerable_endpoints = [e for e in results['endpoints'] if e.get('vulnerable')]
 
@@ -432,6 +478,12 @@ NOTE: This is a SAFE validator. No exploitation is performed.
         with open(args.output, 'w') as f:
             json.dump(results, f, indent=2)
         print(f"\n[+] Results saved to {args.output}")
+
+    # Exit codes: 0=vulnerable found, 1=not vulnerable/error
+    if vulnerable_endpoints:
+        sys.exit(0)
+    else:
+        sys.exit(1)
 
 
 if __name__ == '__main__':
