@@ -124,7 +124,7 @@ echo $NVD_API_KEY
 
 ```bash
 # 1. Start screen session (keeps scan running after disconnecting)
-screen -S react-scan
+screen -S program-scan
 
 # 2. Activate environment
 source venv/bin/activate
@@ -477,19 +477,6 @@ sudo -E ./fast_scan.sh domains.txt scan-name  # -E preserves environment
 1. Use custom CA cert: `./fast_scan.sh domains.txt scan-name --ca-cert /path/to/corporate-ca.pem`
 2. Connect to VPN first, then run scan normally
 3. SSL verification is disabled by default for scanning
-
-#### Proxy-blocked hosts (client_connect_forbidden_host)
-
-**Explanation:** Some sites are blocked at the proxy level by Webshare, not by the target application. The scanner distinguishes these from application 403s and shows them separately in the scan summary under "Blocked Host Analysis".
-
-**How to identify:**
-- Check scan summary for "PROXY-BLOCKED" vs "APP-BLOCKED" counts
-- Proxy-blocked hosts will show the specific error reason (e.g., `client_connect_forbidden_host`)
-
-**Solutions:**
-1. For proxy-blocked hosts, try scanning without proxy (direct connection)
-2. Use a different proxy provider for those specific targets
-3. These hosts are automatically skipped to save bandwidth
 
 ---
 
