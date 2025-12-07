@@ -16,24 +16,33 @@ import re
 
 # CVE database for React/Next.js vulnerabilities
 # This serves as a fallback when NVD API is unavailable
+#
+# NOTE: CVE verification status:
+#   - CVE-2024-* entries are REAL CVEs verified in NVD
+#   - CVE-2025-55182 is HYPOTHETICAL (theoretical RSC attack vector)
+#   - CWE-* entries are weakness classes, not specific CVEs
+#
 KNOWN_CVES = {
     # React Server Components / React2Shell
+    # NOTE: This is a HYPOTHETICAL CVE for theoretical RSC RCE attack vector
     "CVE-2025-55182": {
         "description": "React Server Components RCE via malicious RSC payload",
         "severity": "CRITICAL",
         "cvss": 9.8,
         "affected_versions": ["19.0.0", "19.0.1", "19.1.0", "19.2.0"],
         "indicators": ["rsc_endpoints", "server_actions", "flight_protocol"],
-        "references": ["https://react.dev/security"]
+        "references": ["https://react.dev/security"],
+        "verified": False  # Not a real NVD CVE - theoretical attack vector
     },
-    # Next.js vulnerabilities
+    # Next.js vulnerabilities - REAL CVEs verified in NVD
     "CVE-2024-34350": {
         "description": "Next.js Server Actions redirect bypass",
         "severity": "HIGH",
         "cvss": 7.5,
         "affected_versions": ["13.0.0-14.1.0"],
         "indicators": ["server_actions", "redirect_detected"],
-        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-fr5h-rqp8-mj6g"]
+        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-fr5h-rqp8-mj6g"],
+        "verified": True
     },
     "CVE-2024-34351": {
         "description": "Next.js SSRF via Host header in Server Actions",
@@ -41,7 +50,8 @@ KNOWN_CVES = {
         "cvss": 7.5,
         "affected_versions": ["13.4.0-14.1.0"],
         "indicators": ["server_actions", "host_header_reflection"],
-        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-77r5-gw3j-2mpf"]
+        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-77r5-gw3j-2mpf"],
+        "verified": True
     },
     "CVE-2024-39693": {
         "description": "Next.js cache poisoning via X-Forwarded-Host",
@@ -49,7 +59,8 @@ KNOWN_CVES = {
         "cvss": 6.1,
         "affected_versions": ["9.5.0-14.0.4"],
         "indicators": ["caching_headers", "x_forwarded_host"],
-        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-g77x-44xx-532m"]
+        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-g77x-44xx-532m"],
+        "verified": True
     },
     "CVE-2024-46982": {
         "description": "Next.js DoS via malformed URL in image optimization",
@@ -57,25 +68,30 @@ KNOWN_CVES = {
         "cvss": 7.5,
         "affected_versions": ["10.0.0-14.2.6"],
         "indicators": ["image_optimization", "next_image"],
-        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-gp8f-8m3g-qvj9"]
+        "references": ["https://github.com/vercel/next.js/security/advisories/GHSA-gp8f-8m3g-qvj9"],
+        "verified": True
     },
-    # Source map exposure
+    # Source map exposure - CWE (weakness class, not specific CVE)
     "CWE-540": {
         "description": "Source code exposure via source maps",
         "severity": "MEDIUM",
         "cvss": 5.3,
         "affected_versions": ["*"],
         "indicators": ["source_maps_exposed"],
-        "references": ["https://cwe.mitre.org/data/definitions/540.html"]
+        "references": ["https://cwe.mitre.org/data/definitions/540.html"],
+        "verified": True,  # CWE entry exists
+        "is_cwe": True
     },
-    # Information disclosure
+    # Information disclosure - CWE (weakness class, not specific CVE)
     "CWE-200": {
         "description": "Information disclosure via error messages",
         "severity": "MEDIUM",
         "cvss": 5.3,
         "affected_versions": ["*"],
         "indicators": ["config_leaked", "error_disclosure", "debug_mode"],
-        "references": ["https://cwe.mitre.org/data/definitions/200.html"]
+        "references": ["https://cwe.mitre.org/data/definitions/200.html"],
+        "verified": True,  # CWE entry exists
+        "is_cwe": True
     },
 }
 
@@ -448,12 +464,76 @@ def main():
     print(f"Vulnerable Targets: {report['total_vulnerable']}")
     print(f"Related CVEs Found: {len(report['cve_summary'])}")
 
+    # Clarify CVE sources
+    local_cves = [c for c in report['cve_summary'] if c['id'] in KNOWN_CVES]
+    cwe_entries = [c for c in report['cve_summary'] if c['id'].startswith('CWE-')]
+    real_cves = [c for c in local_cves if c['id'].startswith('CVE-')]
+
+    print(f"\nCVE Sources:")
+    print(f"  - Local database matches: {len(real_cves)} CVEs, {len(cwe_entries)} CWEs")
+    if args.nvd and correlator.api_key:
+        print(f"  - NVD API: queried (results in enriched_results)")
+    else:
+        print(f"  - NVD API: not queried (use --nvd with API key for live lookup)")
+    print(f"\n  Legend: [NVD✓]=verified in NVD, [HYPO]=hypothetical, [CWE]=weakness class")
+
     if report['cve_summary']:
         print(f"\nTop CVEs by Severity:")
         for cve in report['cve_summary'][:5]:
             affected_count = len(cve.get('affected_targets', []))
-            print(f"  [{cve['severity']}] {cve['id']} - {affected_count} target(s)")
+            cve_id = cve['id']
+            cve_info = KNOWN_CVES.get(cve_id, {})
+            verified = cve_info.get('verified', False)
+            is_cwe = cve_info.get('is_cwe', False)
+
+            # Status indicator
+            if is_cwe:
+                status = "[CWE]"
+            elif verified:
+                status = "[NVD✓]"
+            else:
+                status = "[HYPO]"  # Hypothetical
+
+            print(f"  [{cve['severity']}] {cve_id} {status} - {affected_count} target(s)")
             print(f"       {cve['description'][:60]}...")
+
+        # Show relevance breakdown for transparency
+        print(f"\n{'='*60}")
+        print("RELEVANCE BREAKDOWN (do findings match CVE indicators?)")
+        print(f"{'='*60}")
+        for cve in report['cve_summary'][:5]:
+            cve_id = cve['id']
+            # Get relevance scores for each target from enriched_results
+            relevance_scores = []
+            for result in report['enriched_results']:
+                for corr_cve in result.get('correlated_cves', []):
+                    if corr_cve['id'] == cve_id:
+                        relevance_scores.append({
+                            'url': result.get('url', 'unknown')[:50],
+                            'relevance': corr_cve.get('relevance', 0),
+                            'indicators': corr_cve.get('matching_indicators', []),
+                            'version_match': corr_cve.get('version_match', False),
+                            'confidence': result.get('confidence', 'unknown')
+                        })
+
+            if relevance_scores:
+                # Count by relevance tier
+                high_rel = [s for s in relevance_scores if s['relevance'] >= 66]
+                med_rel = [s for s in relevance_scores if 33 <= s['relevance'] < 66]
+                low_rel = [s for s in relevance_scores if s['relevance'] < 33]
+
+                print(f"\n  {cve_id} ({cve['severity']}):")
+                print(f"    Required indicators: {KNOWN_CVES.get(cve_id, {}).get('indicators', ['N/A'])}")
+                print(f"    Breakdown: {len(high_rel)} strong (66%+), {len(med_rel)} partial (33-66%), {len(low_rel)} weak (<33%)")
+
+                # Show top matches with their actual indicators
+                sorted_scores = sorted(relevance_scores, key=lambda x: -x['relevance'])
+                print(f"    Top matches:")
+                for score in sorted_scores[:3]:
+                    version_tag = " [VER✓]" if score['version_match'] else ""
+                    conf_tag = f"[{score['confidence'].upper()}]" if score['confidence'] != 'unknown' else ""
+                    print(f"      {score['relevance']:5.1f}% {conf_tag} - matched: {score['indicators']}{version_tag}")
+                    print(f"             {score['url']}")
 
     # Save output
     if args.output:
