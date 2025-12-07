@@ -4,7 +4,7 @@
 
 Scanner suite for CVE-2025-55182 (React Server Components RCE).
 
-**Version:** v2.18
+**Version:** v2.20
 
 **Framework Coverage:**
 - Next.js (primary target)
@@ -152,10 +152,10 @@ This runs the complete 5-stage pipeline:
 
 ```
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.18 - UPDATED December 2025      ║
-║    Auth Bypass • CVE Correlation • Bandwidth Optimization    ║
+║     Fast React2Shell Scanner v2.20 - CVE Correlation Mode     ║
 ╚═══════════════════════════════════════════════════════════════╝
 
+[*] Mode: FULL SCAN
 [*] Domains file: domains.txt
 [*] Output prefix: mycompany
 [*] CVE Correlation: enabled
@@ -188,6 +188,76 @@ Summary:
   • Auth bypasses found:  2
   • Related CVEs:         5
 ```
+
+---
+
+## Re-scanning with Cached Results (NEW in v2.20)
+
+After running a full scan, you can re-scan the same targets without repeating the expensive discovery phases (subfinder and httpx). This is useful when:
+
+- You want to re-run the vulnerability scanner after updating the tool
+- You want to scan with different options (e.g., enable/disable auth bypass)
+- You want to generate fresh reports from the same targets
+- You're debugging or testing scanner changes
+
+### Using Cached React Endpoints (Most Common)
+
+This skips both subfinder AND httpx, going straight to vulnerability scanning:
+
+```bash
+# Re-scan using cached React endpoints from a previous scan
+./fast_scan.sh google-ai --use-react results/google-ai_react.txt
+
+# Or with scan_program.sh directly
+./scan_program.sh -n google-ai --use-react results/google-ai_react.txt
+```
+
+**What gets skipped:** Subfinder (subdomain enumeration) + httpx (tech detection)
+**What still runs:** Vulnerability scanner, CVE correlator, Report generator
+
+### Using Cached Subdomains
+
+This skips subfinder but still runs httpx for fresh tech detection:
+
+```bash
+# Re-scan using cached subdomains
+./fast_scan.sh google-ai --use-subs results/google-ai_subs.txt
+
+# Or with scan_program.sh directly
+./scan_program.sh -n google-ai --use-subs results/google-ai_subs.txt
+```
+
+**What gets skipped:** Subfinder only
+**What still runs:** httpx, Vulnerability scanner, CVE correlator, Report generator
+
+### Expected Output (Rescan Mode)
+
+```
+╔═══════════════════════════════════════════════════════════════╗
+║     Fast React2Shell Scanner v2.20 - CVE Correlation Mode     ║
+╚═══════════════════════════════════════════════════════════════╝
+
+[*] Mode: RESCAN (using cached React endpoints)
+[*] React file: results/google-ai_react.txt
+[*] Output prefix: google-ai
+[!] Active APT exploitation ongoing (Dec 2025)
+
+[1/5] Finding subdomains with Subfinder...
+      ⏭ Skipped (using cached React endpoints)
+
+[2/5] Detecting React/Next.js sites with httpx...
+      ✓ Using 23 cached React endpoints
+
+[3/5] Scanning for CVE-2025-55182 (React2Shell)...
+...
+```
+
+### Which Cached File to Use?
+
+| File | When to Use |
+|------|-------------|
+| `{prefix}_react.txt` | **Most common** - You have React endpoints, just want to re-scan for vulnerabilities |
+| `{prefix}_subs.txt` | You want fresh tech detection but skip subdomain enumeration |
 
 ---
 
@@ -374,10 +444,16 @@ python3 analyze_results.py -i results.json -o reports/ --confidence high
 ### fast_scan.sh
 ```
 Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX [OPTIONS]
+       ./fast_scan.sh OUTPUT_PREFIX --use-react FILE [OPTIONS]
 
 Arguments:
   DOMAINS_FILE     Root domains file (one domain per line)
   OUTPUT_PREFIX    Prefix for output files (e.g., 'illumina-scan')
+
+Cache/Resume Options (skip discovery stages):
+  --use-subs FILE  Skip subfinder, use cached subdomains file
+  --use-react FILE Skip subfinder+httpx, use cached React endpoints
+                   (Most common for re-scanning with cached results)
 
 Options:
   -p, --proxy URL  Rotating proxy URL (or set PROXY env var)
@@ -402,6 +478,12 @@ Examples:
   # Full scan with CVE correlation and auth bypass (default, recommended)
   export NVD_API_KEY="your-api-key"
   ./fast_scan.sh domains.txt scan-name
+
+  # RE-SCAN using cached React endpoints (skip subfinder+httpx)
+  ./fast_scan.sh scan-name --use-react results/scan-name_react.txt
+
+  # RE-SCAN using cached subdomains (skip subfinder only)
+  ./fast_scan.sh scan-name --use-subs results/scan-name_subs.txt
 
   # Scan without CVE correlation
   ./fast_scan.sh domains.txt scan-name --no-correlate
@@ -435,14 +517,20 @@ What it does:
 ### scan_program.sh
 ```
 Usage: ./scan_program.sh -n NAME -d DOMAINS [-p PROXY] [OPTIONS]
+       ./scan_program.sh -n NAME --use-react FILE [-p PROXY] [OPTIONS]
 
 Required:
   -n, --name NAME      Program/company name
-  -d, --domains FILE   Root domains file
+  -d, --domains FILE   Root domains file (not required with --use-subs or --use-react)
 
 Proxy (one required):
   -p, --proxy URL      Rotating proxy URL
   OR set PROXY env var
+
+Cache/Resume Options (skip discovery stages):
+  --use-subs FILE      Skip subfinder, use cached subdomains file
+  --use-react FILE     Skip subfinder+httpx, use cached React endpoints
+                       (Most common for re-scanning with cached results)
 
 Options:
   -t, --threads NUM    Number of threads (default: 50)
@@ -462,6 +550,12 @@ Examples:
   # Full scan with CVE correlation and auth bypass (default)
   export NVD_API_KEY="your-api-key"
   ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --correlate-cves
+
+  # RE-SCAN using cached React endpoints (skip subfinder+httpx)
+  ./scan_program.sh -n mycompany --use-react results/mycompany_react.txt
+
+  # RE-SCAN using cached subdomains (skip subfinder only)
+  ./scan_program.sh -n mycompany --use-subs results/mycompany_subs.txt
 
   # Scan without CVE correlation
   ./scan_program.sh -n mycompany -d domains.txt -p "$PROXY" --no-correlate
