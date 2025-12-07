@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.17
+# Version: v2.20
 #
 
 set -e
@@ -30,6 +30,11 @@ usage() {
     echo "  -p, --proxy URL        Rotating proxy URL"
     echo "  OR set PROXY env var:  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo ""
+    echo "Cache/Resume Options (skip discovery stages):"
+    echo "  --use-subs FILE        Skip subfinder, use cached subdomains file"
+    echo "  --use-react FILE       Skip subfinder+httpx, use cached React endpoints"
+    echo "                         (Most common for re-scanning with cached results)"
+    echo ""
     echo "Options:"
     echo "  -t, --threads NUM      Number of threads (default: 50)"
     echo "  -o, --output DIR       Output directory (default: current directory)"
@@ -41,9 +46,16 @@ usage() {
     echo "  --no-correlate         Disable CVE correlation"
     echo "  -h, --help             Show this help message"
     echo ""
-    echo "Example:"
+    echo "Examples:"
+    echo "  # Full scan from scratch"
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 -n google-ai -d google_domains.txt"
+    echo ""
+    echo "  # Re-scan using cached React endpoints (skip subfinder+httpx)"
+    echo "  $0 -n google-ai --use-react results/google-ai_react.txt"
+    echo ""
+    echo "  # Re-scan using cached subdomains (skip subfinder only)"
+    echo "  $0 -n google-ai --use-subs results/google-ai_subs.txt"
     exit 1
 }
 
@@ -54,6 +66,8 @@ DEPTH=1
 ENABLE_LOG=false
 CA_CERT=""
 CORRELATE_CVES=false
+USE_CACHED_SUBS=""
+USE_CACHED_REACT=""
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -103,6 +117,14 @@ while [[ $# -gt 0 ]]; do
             CORRELATE_CVES=false
             shift
             ;;
+        --use-subs)
+            USE_CACHED_SUBS="$2"
+            shift 2
+            ;;
+        --use-react)
+            USE_CACHED_REACT="$2"
+            shift 2
+            ;;
         -h|--help)
             usage
             ;;
@@ -119,20 +141,36 @@ if [[ -z "$PROGRAM_NAME" ]]; then
     usage
 fi
 
-if [[ -z "$ROOT_DOMAINS" ]]; then
-    echo -e "${RED}Error: Domains file is required (-d)${NC}"
-    usage
+# Validate cached files if specified
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    if [[ ! -f "$USE_CACHED_REACT" ]]; then
+        echo -e "${RED}Error: Cached React endpoints file not found: $USE_CACHED_REACT${NC}"
+        exit 1
+    fi
+    # Domains file not required when using cached react endpoints
+elif [[ -n "$USE_CACHED_SUBS" ]]; then
+    if [[ ! -f "$USE_CACHED_SUBS" ]]; then
+        echo -e "${RED}Error: Cached subdomains file not found: $USE_CACHED_SUBS${NC}"
+        exit 1
+    fi
+    # Domains file not required when using cached subdomains
+else
+    # Normal mode - domains file required
+    if [[ -z "$ROOT_DOMAINS" ]]; then
+        echo -e "${RED}Error: Domains file is required (-d)${NC}"
+        echo -e "${YELLOW}Tip: Use --use-react FILE to skip discovery and use cached results${NC}"
+        usage
+    fi
+    if [[ ! -f "$ROOT_DOMAINS" ]]; then
+        echo -e "${RED}Error: Domains file not found: $ROOT_DOMAINS${NC}"
+        exit 1
+    fi
 fi
 
 if [[ -z "$PROXY_URL" ]]; then
     echo -e "${RED}Error: Proxy URL is required (-p or PROXY env var)${NC}"
     echo -e "${YELLOW}Set with: export PROXY=\"http://user:pass@p.webshare.io:80\"${NC}"
     usage
-fi
-
-if [[ ! -f "$ROOT_DOMAINS" ]]; then
-    echo -e "${RED}Error: Domains file not found: $ROOT_DOMAINS${NC}"
-    exit 1
 fi
 
 # Check for required tools
@@ -144,9 +182,16 @@ check_tool() {
     fi
 }
 
-check_tool "subfinder" "go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
-check_tool "httpx" "go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
-check_tool "jq" "sudo apt install jq -y"
+# Only check for subfinder if not using cached results
+if [[ -z "$USE_CACHED_SUBS" && -z "$USE_CACHED_REACT" ]]; then
+    check_tool "subfinder" "go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
+fi
+
+# Only check for httpx if not using cached React endpoints
+if [[ -z "$USE_CACHED_REACT" ]]; then
+    check_tool "httpx" "go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+    check_tool "jq" "sudo apt install jq -y"
+fi
 
 # Export proxy for child processes
 export HTTP_PROXY="$PROXY_URL"
@@ -170,43 +215,76 @@ MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║     Attack Surface Scanner v2.17 - CVE Correlation Mode       ║"
+echo "║     Attack Surface Scanner v2.20 - CVE Correlation Mode       ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
-echo -e "[*] Domains file: ${YELLOW}$ROOT_DOMAINS${NC}"
+
+# Show mode and input source
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    echo -e "[*] Mode: ${GREEN}RESCAN (using cached React endpoints)${NC}"
+    echo -e "[*] React file: ${YELLOW}$USE_CACHED_REACT${NC}"
+    DOMAIN_COUNT="N/A"
+elif [[ -n "$USE_CACHED_SUBS" ]]; then
+    echo -e "[*] Mode: ${GREEN}RESCAN (using cached subdomains)${NC}"
+    echo -e "[*] Subs file: ${YELLOW}$USE_CACHED_SUBS${NC}"
+    DOMAIN_COUNT="N/A"
+else
+    echo -e "[*] Mode: ${CYAN}FULL SCAN${NC}"
+    echo -e "[*] Domains file: ${YELLOW}$ROOT_DOMAINS${NC}"
+    # Count input domains
+    DOMAIN_COUNT=$(grep -cv '^#\|^$' "$ROOT_DOMAINS" 2>/dev/null || echo "0")
+    echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
+fi
+
 echo -e "[*] Output prefix: ${YELLOW}$PROGRAM_NAME${NC}"
 echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
 echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""
 
-# Count input domains
-DOMAIN_COUNT=$(grep -cv '^#\|^$' "$ROOT_DOMAINS" 2>/dev/null || echo "0")
-echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
-echo ""
-
 # Step 1: Subdomain enumeration (with proxy)
 echo -e "${YELLOW}[1/5] Finding subdomains with Subfinder...${NC}"
-if [[ $DEPTH -gt 1 ]]; then
-    echo -e "      ${CYAN}Using recursive mode with depth: $DEPTH${NC}"
-    subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -recursive -max-depth "$DEPTH" -o "$SUBS_FILE" -silent 2>/dev/null
-else
-    subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -o "$SUBS_FILE" -silent 2>/dev/null
-fi
 
-if [[ -f "$SUBS_FILE" && -s "$SUBS_FILE" ]]; then
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    # Skip entirely when using cached React endpoints
+    echo -e "      ${GREEN}⏭ Skipped (using cached React endpoints)${NC}"
+    SUBDOMAIN_COUNT="N/A"
+elif [[ -n "$USE_CACHED_SUBS" ]]; then
+    # Use cached subdomains file
+    cp "$USE_CACHED_SUBS" "$SUBS_FILE"
     SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")
-    echo -e "      ${GREEN}✓ Found $SUBDOMAIN_COUNT subdomains${NC}"
+    echo -e "      ${GREEN}✓ Using $SUBDOMAIN_COUNT cached subdomains${NC}"
 else
-    echo -e "      ${RED}✗ No subdomains found${NC}"
-    SUBDOMAIN_COUNT=0
+    # Normal subfinder enumeration
+    if [[ $DEPTH -gt 1 ]]; then
+        echo -e "      ${CYAN}Using recursive mode with depth: $DEPTH${NC}"
+        subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -recursive -max-depth "$DEPTH" -o "$SUBS_FILE" -silent 2>/dev/null
+    else
+        subfinder -dL "$ROOT_DOMAINS" -proxy "$PROXY_URL" -o "$SUBS_FILE" -silent 2>/dev/null
+    fi
+
+    if [[ -f "$SUBS_FILE" && -s "$SUBS_FILE" ]]; then
+        SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")
+        echo -e "      ${GREEN}✓ Found $SUBDOMAIN_COUNT subdomains${NC}"
+    else
+        echo -e "      ${RED}✗ No subdomains found${NC}"
+        SUBDOMAIN_COUNT=0
+    fi
 fi
 echo ""
 
 # Step 2: HTTP probing with tech detection (with proxy)
 echo -e "${YELLOW}[2/5] Detecting React/Next.js sites with httpx...${NC}"
 
-if [[ $SUBDOMAIN_COUNT -gt 0 ]]; then
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    # Use cached React endpoints file
+    cp "$USE_CACHED_REACT" "$REACT_FILE"
+    REACT_COUNT=$(wc -l < "$REACT_FILE")
+    echo -e "      ${GREEN}✓ Using $REACT_COUNT cached React endpoints${NC}"
+elif [[ "$SUBDOMAIN_COUNT" == "0" ]]; then
+    REACT_COUNT=0
+    echo -e "      ${YELLOW}⚠ Skipped (no subdomains)${NC}"
+elif [[ "$SUBDOMAIN_COUNT" != "N/A" && $SUBDOMAIN_COUNT -gt 0 ]]; then
     # Run httpx with tech detection and JSON output
     cat "$SUBS_FILE" | httpx -proxy "$PROXY_URL" -silent -threads "$THREADS" \
         -tech-detect -json -o "$HTTPX_JSON" 2>/dev/null

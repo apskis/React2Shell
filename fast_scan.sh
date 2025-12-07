@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.17
+# Version: v2.20
 #
 
 set -e
@@ -22,7 +22,7 @@ PROXY_URL="${PROXY:-}"
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Fast React2Shell Scanner v2.17 - CVE Correlation Mode     ║"
+    echo "║     Fast React2Shell Scanner v2.20 - CVE Correlation Mode     ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -30,10 +30,16 @@ print_banner() {
 # Print usage
 usage() {
     echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL] [OPTIONS]"
+    echo "       $0 OUTPUT_PREFIX --use-react FILE [-p PROXY_URL] [OPTIONS]"
     echo ""
     echo "Arguments:"
     echo "  DOMAINS_FILE     Root domains file (one domain per line)"
     echo "  OUTPUT_PREFIX    Prefix for output files (e.g., 'google-ai')"
+    echo ""
+    echo "Cache/Resume Options (skip discovery stages):"
+    echo "  --use-subs FILE  Skip subfinder, use cached subdomains file"
+    echo "  --use-react FILE Skip subfinder+httpx, use cached React endpoints"
+    echo "                   (Most common for re-scanning with cached results)"
     echo ""
     echo "Options:"
     echo "  -p, --proxy URL  Rotating proxy URL (or set PROXY env var)"
@@ -63,6 +69,12 @@ usage() {
     echo "  export PROXY=\"http://user:pass@p.webshare.io:80\""
     echo "  $0 google_domains.txt google-ai"
     echo ""
+    echo "  # RE-SCAN using cached React endpoints (skip subfinder+httpx)"
+    echo "  $0 google-ai --use-react results/google-ai_react.txt"
+    echo ""
+    echo "  # RE-SCAN using cached subdomains (skip subfinder only)"
+    echo "  $0 google-ai --use-subs results/google-ai_subs.txt"
+    echo ""
     echo "  # Scan with NVD API for live CVE lookups"
     echo "  export NVD_API_KEY=\"your-api-key\""
     echo "  $0 domains.txt scan-name"
@@ -86,6 +98,8 @@ DEPTH=1
 ENABLE_LOG=false
 CA_CERT=""
 CORRELATE_CVES=true
+USE_CACHED_SUBS=""
+USE_CACHED_REACT=""
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -93,10 +107,34 @@ if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
     usage
 fi
 
-# Parse positional arguments
-DOMAINS_FILE="$1"
-OUTPUT_PREFIX="$2"
-shift 2 2>/dev/null || true
+# Check if first arg looks like an option (for --use-react/--use-subs mode)
+# In that mode, the command is: fast_scan.sh OUTPUT_PREFIX --use-react FILE
+if [[ "$1" == --* ]]; then
+    echo -e "${RED}Error: First argument must be DOMAINS_FILE or OUTPUT_PREFIX${NC}"
+    usage
+fi
+
+# Peek ahead to detect cache mode (OUTPUT_PREFIX --use-react FILE)
+# vs normal mode (DOMAINS_FILE OUTPUT_PREFIX)
+CACHE_MODE=false
+for arg in "$@"; do
+    if [[ "$arg" == "--use-react" || "$arg" == "--use-subs" ]]; then
+        CACHE_MODE=true
+        break
+    fi
+done
+
+if [[ "$CACHE_MODE" == "true" ]]; then
+    # Cache mode: first arg is OUTPUT_PREFIX only
+    OUTPUT_PREFIX="$1"
+    DOMAINS_FILE=""
+    shift 1
+else
+    # Normal mode: first two args are DOMAINS_FILE OUTPUT_PREFIX
+    DOMAINS_FILE="$1"
+    OUTPUT_PREFIX="$2"
+    shift 2 2>/dev/null || true
+fi
 
 # Parse optional arguments
 while [[ $# -gt 0 ]]; do
@@ -134,6 +172,14 @@ while [[ $# -gt 0 ]]; do
             CORRELATE_CVES=false
             shift
             ;;
+        --use-subs)
+            USE_CACHED_SUBS="$2"
+            shift 2
+            ;;
+        --use-react)
+            USE_CACHED_REACT="$2"
+            shift 2
+            ;;
         -h|--help)
             usage
             ;;
@@ -145,19 +191,33 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Validate arguments
-if [[ -z "$DOMAINS_FILE" ]]; then
-    echo -e "${RED}Error: Domains file is required${NC}"
-    usage
-fi
-
 if [[ -z "$OUTPUT_PREFIX" ]]; then
     echo -e "${RED}Error: Output prefix is required${NC}"
     usage
 fi
 
-if [[ ! -f "$DOMAINS_FILE" ]]; then
-    echo -e "${RED}Error: Domains file not found: $DOMAINS_FILE${NC}"
-    exit 1
+# Validate cached files if specified
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    if [[ ! -f "$USE_CACHED_REACT" ]]; then
+        echo -e "${RED}Error: Cached React endpoints file not found: $USE_CACHED_REACT${NC}"
+        exit 1
+    fi
+elif [[ -n "$USE_CACHED_SUBS" ]]; then
+    if [[ ! -f "$USE_CACHED_SUBS" ]]; then
+        echo -e "${RED}Error: Cached subdomains file not found: $USE_CACHED_SUBS${NC}"
+        exit 1
+    fi
+else
+    # Normal mode - domains file required
+    if [[ -z "$DOMAINS_FILE" ]]; then
+        echo -e "${RED}Error: Domains file is required${NC}"
+        echo -e "${YELLOW}Tip: Use --use-react FILE to skip discovery and use cached results${NC}"
+        usage
+    fi
+    if [[ ! -f "$DOMAINS_FILE" ]]; then
+        echo -e "${RED}Error: Domains file not found: $DOMAINS_FILE${NC}"
+        exit 1
+    fi
 fi
 
 if [[ -z "$PROXY_URL" ]]; then
@@ -167,7 +227,11 @@ if [[ -z "$PROXY_URL" ]]; then
     echo "  export PROXY=\"http://username:password@p.webshare.io:80\""
     echo ""
     echo -e "${YELLOW}Or pass it as an argument:${NC}"
-    echo "  $0 $DOMAINS_FILE $OUTPUT_PREFIX -p \"http://user:pass@p.webshare.io:80\""
+    if [[ -n "$USE_CACHED_REACT" || -n "$USE_CACHED_SUBS" ]]; then
+        echo "  $0 $OUTPUT_PREFIX --use-react FILE -p \"http://user:pass@p.webshare.io:80\""
+    else
+        echo "  $0 $DOMAINS_FILE $OUTPUT_PREFIX -p \"http://user:pass@p.webshare.io:80\""
+    fi
     exit 1
 fi
 
@@ -178,22 +242,28 @@ export PROXY="$PROXY_URL"
 check_deps() {
     local missing=0
 
-    if ! command -v subfinder &> /dev/null; then
-        echo -e "${RED}[!] subfinder not found${NC}"
-        echo "    Install: go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
-        missing=1
+    # Only check for subfinder if not using cached results
+    if [[ -z "$USE_CACHED_SUBS" && -z "$USE_CACHED_REACT" ]]; then
+        if ! command -v subfinder &> /dev/null; then
+            echo -e "${RED}[!] subfinder not found${NC}"
+            echo "    Install: go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
+            missing=1
+        fi
     fi
 
-    if ! command -v httpx &> /dev/null; then
-        echo -e "${RED}[!] httpx not found${NC}"
-        echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
-        missing=1
-    fi
+    # Only check for httpx/jq if not using cached React endpoints
+    if [[ -z "$USE_CACHED_REACT" ]]; then
+        if ! command -v httpx &> /dev/null; then
+            echo -e "${RED}[!] httpx not found${NC}"
+            echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+            missing=1
+        fi
 
-    if ! command -v jq &> /dev/null; then
-        echo -e "${RED}[!] jq not found${NC}"
-        echo "    Install: sudo apt install jq -y"
-        missing=1
+        if ! command -v jq &> /dev/null; then
+            echo -e "${RED}[!] jq not found${NC}"
+            echo "    Install: sudo apt install jq -y"
+            missing=1
+        fi
     fi
 
     if ! python3 -c "import requests" 2>/dev/null; then
@@ -212,7 +282,17 @@ check_deps() {
 # Main execution
 print_banner
 
-echo -e "[*] Domains file: ${YELLOW}$DOMAINS_FILE${NC}"
+# Show mode and input source
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    echo -e "[*] Mode: ${GREEN}RESCAN (using cached React endpoints)${NC}"
+    echo -e "[*] React file: ${YELLOW}$USE_CACHED_REACT${NC}"
+elif [[ -n "$USE_CACHED_SUBS" ]]; then
+    echo -e "[*] Mode: ${GREEN}RESCAN (using cached subdomains)${NC}"
+    echo -e "[*] Subs file: ${YELLOW}$USE_CACHED_SUBS${NC}"
+else
+    echo -e "[*] Mode: ${CYAN}FULL SCAN${NC}"
+    echo -e "[*] Domains file: ${YELLOW}$DOMAINS_FILE${NC}"
+fi
 echo -e "[*] Output prefix: ${YELLOW}$OUTPUT_PREFIX${NC}"
 echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""
@@ -226,11 +306,19 @@ mkdir -p "$OUTPUT_DIR"
 # Build scan command with optional arguments
 SCAN_CMD=(./scan_program.sh
     -n "$OUTPUT_PREFIX"
-    -d "$DOMAINS_FILE"
     -p "$PROXY_URL"
     -t "$THREADS"
     -o "$OUTPUT_DIR"
     --depth "$DEPTH")
+
+# Add domains file OR cached file option
+if [[ -n "$USE_CACHED_REACT" ]]; then
+    SCAN_CMD+=(--use-react "$USE_CACHED_REACT")
+elif [[ -n "$USE_CACHED_SUBS" ]]; then
+    SCAN_CMD+=(--use-subs "$USE_CACHED_SUBS")
+else
+    SCAN_CMD+=(-d "$DOMAINS_FILE")
+fi
 
 # Add logging if enabled
 if [[ "$ENABLE_LOG" == "true" ]]; then
