@@ -303,16 +303,20 @@ All POC scripts automatically capture and include in evidence:
 | **CA Cert Support** | `--ca-cert` for internal/corporate sites |
 | **Credential Masking** | Safe logging with `****:****` |
 | **Auth Bypass Testing** | Auto-runs ~50 techniques on 401/403 |
+| **Researcher Handle** | `--researcher` flag for custom bug bounty handle |
+| **Expanded WAF Detection** | Detects 10+ WAFs (Cloudflare, AWS, Imperva, F5, etc.) |
+| **Exit Codes** | 0=vulnerable, 1=not vulnerable, 2=bypass found |
 
 ---
 
 ## Command Reference
 
-### safe_poc_validator.py (v2.17)
+### safe_poc_validator.py (v2.18)
 
 ```
 usage: safe_poc_validator.py [-h] -u URL [--callback CALLBACK] [--proxy PROXY]
                               [-o OUTPUT] [--timeout TIMEOUT] [--ca-cert CA_CERT]
+                              [--researcher RESEARCHER]
 
 Options:
   -u, --url URL          Target URL (required)
@@ -321,6 +325,7 @@ Options:
   -o, --output OUTPUT    Save results JSON
   --timeout TIMEOUT      Request timeout seconds (default: 15)
   --ca-cert CA_CERT      CA certificate bundle for internal sites
+  --researcher RESEARCHER Bug bounty handle for headers (default: apskis)
 ```
 
 ### math_poc.py (v2.18)
@@ -328,6 +333,7 @@ Options:
 ```
 usage: math_poc.py [-h] -u URL [-e ENDPOINT] [--proxy PROXY] [--callback CALLBACK]
                    [-o OUTPUT] [--timeout TIMEOUT] [--ca-cert CA_CERT] [--no-auth-bypass]
+                   [--researcher RESEARCHER]
 
 Options:
   -u, --url URL          Target URL (required)
@@ -338,6 +344,7 @@ Options:
   --timeout TIMEOUT      Request timeout seconds (default: 15)
   --ca-cert CA_CERT      CA certificate bundle for internal sites
   --no-auth-bypass       Disable automatic auth bypass testing on 401/403
+  --researcher RESEARCHER Bug bounty handle for headers (default: apskis)
 ```
 
 ---
