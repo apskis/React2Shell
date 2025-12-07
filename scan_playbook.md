@@ -445,6 +445,7 @@ google-ai-scan/
 |-------|----------|
 | `PROXY not set` | `export PROXY="http://user:pass@p.webshare.io:80"` |
 | `PROXY not found when using sudo` | **Don't use sudo** - run as normal user |
+| `client_connect_forbidden_host` | Proxy-level block - try direct connection or different provider |
 | `Timeout warnings` | Normal behavior - scanner continues with other targets |
 | `SSL: WRONG_VERSION_NUMBER` | Target requires VPN/internal network access |
 | `CERTIFICATE_VERIFY_FAILED` | Use `--ca-cert /path/to/ca.pem` for internal domains |
@@ -476,6 +477,19 @@ sudo -E ./fast_scan.sh domains.txt scan-name  # -E preserves environment
 1. Use custom CA cert: `./fast_scan.sh domains.txt scan-name --ca-cert /path/to/corporate-ca.pem`
 2. Connect to VPN first, then run scan normally
 3. SSL verification is disabled by default for scanning
+
+#### Proxy-blocked hosts (client_connect_forbidden_host)
+
+**Explanation:** Some sites are blocked at the proxy level by Webshare, not by the target application. The scanner distinguishes these from application 403s and shows them separately in the scan summary under "Blocked Host Analysis".
+
+**How to identify:**
+- Check scan summary for "PROXY-BLOCKED" vs "APP-BLOCKED" counts
+- Proxy-blocked hosts will show the specific error reason (e.g., `client_connect_forbidden_host`)
+
+**Solutions:**
+1. For proxy-blocked hosts, try scanning without proxy (direct connection)
+2. Use a different proxy provider for those specific targets
+3. These hosts are automatically skipped to save bandwidth
 
 ---
 
