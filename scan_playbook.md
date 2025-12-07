@@ -187,7 +187,14 @@ Skip expensive discovery phases using cached results:
 - `--use-subs [FILE]`: Skips subfinder only (still runs httpx)
 - `-o FOLDER`: Specify the scan folder for rescans
 
-**Auto-detection:** When FILE is omitted, the system looks for `{folder}/{program}_react.txt` or `{folder}/{program}_subs.txt` automatically.
+**Auto-detection:** When FILE is omitted, the system looks for these files:
+
+| Option | Auto-detects file |
+|--------|-------------------|
+| `--use-react` | `{folder}/{program}_react.txt` |
+| `--use-subs` | `{folder}/{program}_subs.txt` |
+
+**Example:** `./fast_scan.sh google-ai --use-react -o google-ai-scan` looks for `google-ai-scan/google-ai_react.txt`
 
 **Still runs:** Vulnerability scanner, CVE correlator, Report generator
 
