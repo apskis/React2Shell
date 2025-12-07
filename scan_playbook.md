@@ -191,6 +191,54 @@ Skip expensive discovery phases using cached results:
 
 **Still runs:** Vulnerability scanner, CVE correlator, Report generator
 
+#### Running Parallel Scans
+
+The folder-based organization allows running multiple scans simultaneously on the same VPS. Each program has its own isolated folder, so there are no file conflicts.
+
+**Start multiple scans in separate screen sessions:**
+
+```bash
+# Terminal 1: Start first scan
+screen -S google-scan
+source venv/bin/activate
+./fast_scan.sh google_domains.txt google-ai -t 20
+# Detach: Ctrl+A, D
+
+# Terminal 2: Start second scan
+screen -S meta-scan
+source venv/bin/activate
+./fast_scan.sh meta_domains.txt meta-bb -t 20
+# Detach: Ctrl+A, D
+
+# Terminal 3: Start third scan
+screen -S microsoft-scan
+source venv/bin/activate
+./fast_scan.sh microsoft_domains.txt microsoft-bb -t 20
+# Detach: Ctrl+A, D
+```
+
+**Monitor all sessions:**
+```bash
+screen -ls              # List all running screens
+screen -r google-scan   # Attach to specific scan
+```
+
+**Resource considerations:**
+
+| Factor | Recommendation |
+|--------|----------------|
+| Proxy bandwidth | Most limiting factor - check your plan's concurrent connection limit |
+| CPU/Memory | 2-3 parallel scans fine on 2+ core VPS |
+| Threads | Reduce per-scan threads when running parallel: `-t 20` instead of `-t 50` |
+| Disk space | Each scan ~10-50MB depending on target size |
+
+**Resulting folder structure:**
+```
+├── google-ai-scan/
+├── meta-bb-scan/
+└── microsoft-bb-scan/
+```
+
 #### Common Options
 
 ```bash
