@@ -173,10 +173,18 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --use-subs)
+            if [[ -z "$2" ]]; then
+                echo -e "${RED}Error: --use-subs requires a file path${NC}"
+                usage
+            fi
             USE_CACHED_SUBS="$2"
             shift 2
             ;;
         --use-react)
+            if [[ -z "$2" ]]; then
+                echo -e "${RED}Error: --use-react requires a file path${NC}"
+                usage
+            fi
             USE_CACHED_REACT="$2"
             shift 2
             ;;
@@ -200,11 +208,17 @@ fi
 if [[ -n "$USE_CACHED_REACT" ]]; then
     if [[ ! -f "$USE_CACHED_REACT" ]]; then
         echo -e "${RED}Error: Cached React endpoints file not found: $USE_CACHED_REACT${NC}"
+        echo -e "${YELLOW}Current directory: $(pwd)${NC}"
+        echo -e "${YELLOW}Looking for: $(realpath "$USE_CACHED_REACT" 2>/dev/null || echo "$USE_CACHED_REACT")${NC}"
+        echo -e "${YELLOW}Tip: Use a path relative to where you run the script from${NC}"
         exit 1
     fi
 elif [[ -n "$USE_CACHED_SUBS" ]]; then
     if [[ ! -f "$USE_CACHED_SUBS" ]]; then
         echo -e "${RED}Error: Cached subdomains file not found: $USE_CACHED_SUBS${NC}"
+        echo -e "${YELLOW}Current directory: $(pwd)${NC}"
+        echo -e "${YELLOW}Looking for: $(realpath "$USE_CACHED_SUBS" 2>/dev/null || echo "$USE_CACHED_SUBS")${NC}"
+        echo -e "${YELLOW}Tip: Use a path relative to where you run the script from${NC}"
         exit 1
     fi
 else
