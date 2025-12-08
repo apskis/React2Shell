@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.21
+# Version: v2.22 - Aggressive Mode (RCE Payload Testing)
 #
 
 set -e
@@ -15,8 +15,9 @@ YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
-# Use PROXY env variable if set, otherwise use argument
+# Use environment variables if set
 PROXY_URL="${PROXY:-}"
+CALLBACK_URL_ENV="${CALLBACK_URL:-}"
 
 # Print usage
 usage() {
@@ -52,6 +53,12 @@ usage() {
     echo "  --ca-cert FILE         Custom CA certificate for internal domains"
     echo "  --correlate-cves       Enable CVE correlation with NVD database"
     echo "  --no-correlate         Disable CVE correlation"
+    echo ""
+    echo "v2.22 Aggressive Mode Options (enabled by default):"
+    echo "  --callback URL         Callback URL for RCE verification (or set CALLBACK_URL env)"
+    echo "  --safe-mode            Disable active RCE testing (indicator-only scan)"
+    echo "  --no-payload-test      Disable RCE payload testing"
+    echo "  --no-waf-bypass        Disable WAF bypass attempts"
     echo "  -h, --help             Show this help message"
     echo ""
     echo "Examples:"
@@ -78,6 +85,11 @@ ENABLE_LOG=false
 CA_CERT=""
 CORRELATE_CVES=false
 USE_CACHED_SUBS=""
+# v2.22 Aggressive mode options
+CALLBACK_URL="${CALLBACK_URL_ENV}"
+SAFE_MODE=false
+NO_PAYLOAD_TEST=false
+NO_WAF_BYPASS=false
 USE_CACHED_REACT=""
 
 # Parse arguments
@@ -147,6 +159,23 @@ while [[ $# -gt 0 ]]; do
                 USE_CACHED_REACT="AUTO"
                 shift
             fi
+            ;;
+        # v2.22 Aggressive mode options
+        --callback)
+            CALLBACK_URL="$2"
+            shift 2
+            ;;
+        --safe-mode)
+            SAFE_MODE=true
+            shift
+            ;;
+        --no-payload-test)
+            NO_PAYLOAD_TEST=true
+            shift
+            ;;
+        --no-waf-bypass)
+            NO_WAF_BYPASS=true
+            shift
             ;;
         -h|--help)
             usage
@@ -396,6 +425,27 @@ if [[ $REACT_COUNT -gt 0 ]]; then
     if [[ -n "$CA_CERT" ]]; then
         SCANNER_CMD+=(--ca-cert "$CA_CERT")
         echo -e "    ${CYAN}Using CA cert: $CA_CERT${NC}"
+    fi
+
+    # v2.22 - Add aggressive mode options
+    if [[ -n "$CALLBACK_URL" ]]; then
+        SCANNER_CMD+=(--callback "$CALLBACK_URL")
+        echo -e "    ${CYAN}Callback URL: $CALLBACK_URL${NC}"
+    fi
+
+    if [[ "$SAFE_MODE" == "true" ]]; then
+        SCANNER_CMD+=(--safe-mode)
+        echo -e "    ${YELLOW}Safe mode enabled (no RCE payload testing)${NC}"
+    else
+        echo -e "    ${RED}Aggressive mode: RCE payload testing ENABLED${NC}"
+    fi
+
+    if [[ "$NO_PAYLOAD_TEST" == "true" ]]; then
+        SCANNER_CMD+=(--no-payload-test)
+    fi
+
+    if [[ "$NO_WAF_BYPASS" == "true" ]]; then
+        SCANNER_CMD+=(--no-waf-bypass)
     fi
 
     # Run the scanner
