@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.21
+# Version: v2.22 - Aggressive Mode (RCE Payload Testing)
 #
 
 set -e
@@ -15,14 +15,16 @@ YELLOW='\033[1;33m'
 CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
-# Use PROXY env variable if set
+# Use environment variables if set
 PROXY_URL="${PROXY:-}"
+CALLBACK_URL_ENV="${CALLBACK_URL:-}"
 
 # Print banner
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Fast React2Shell Scanner v2.21 - CVE Correlation Mode     ║"
+    echo "║     Fast React2Shell Scanner v2.22 - Aggressive Mode          ║"
+    echo "║   RCE Payloads • OS Fingerprint • WAF Bypass • Callbacks      ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
 }
@@ -63,7 +65,14 @@ usage() {
     echo ""
     echo "Environment Variables:"
     echo "  PROXY            Proxy URL (required)"
+    echo "  CALLBACK_URL     Webhook URL for RCE verification (optional)"
     echo "  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)"
+    echo ""
+    echo "v2.22 Aggressive Mode Options (enabled by default):"
+    echo "  --callback URL   Callback URL for RCE verification"
+    echo "  --safe-mode      Disable active RCE testing (indicator-only)"
+    echo "  --no-payload-test  Disable RCE payload testing"
+    echo "  --no-waf-bypass    Disable WAF bypass attempts"
     echo ""
     echo "Proxy Setup (REQUIRED - choose one):"
     echo "  Option 1: Set environment variable (recommended)"
@@ -112,6 +121,11 @@ CA_CERT=""
 CORRELATE_CVES=true
 USE_CACHED_SUBS=""
 USE_CACHED_REACT=""
+# v2.22 Aggressive mode options
+CALLBACK_URL="${CALLBACK_URL_ENV}"
+SAFE_MODE=false
+NO_PAYLOAD_TEST=false
+NO_WAF_BYPASS=false
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -203,6 +217,23 @@ while [[ $# -gt 0 ]]; do
                 USE_CACHED_REACT="AUTO"
                 shift
             fi
+            ;;
+        # v2.22 Aggressive mode options
+        --callback)
+            CALLBACK_URL="$2"
+            shift 2
+            ;;
+        --safe-mode)
+            SAFE_MODE=true
+            shift
+            ;;
+        --no-payload-test)
+            NO_PAYLOAD_TEST=true
+            shift
+            ;;
+        --no-waf-bypass)
+            NO_WAF_BYPASS=true
+            shift
             ;;
         -h|--help)
             usage
@@ -387,6 +418,27 @@ if [[ "$CORRELATE_CVES" == "true" ]]; then
     fi
 else
     echo -e "[*] CVE Correlation: ${YELLOW}disabled${NC}"
+fi
+
+# v2.22 - Add aggressive mode options
+if [[ -n "$CALLBACK_URL" ]]; then
+    SCAN_CMD+=(--callback "$CALLBACK_URL")
+    echo -e "[*] Callback URL: ${CYAN}$CALLBACK_URL${NC}"
+fi
+
+if [[ "$SAFE_MODE" == "true" ]]; then
+    SCAN_CMD+=(--safe-mode)
+    echo -e "[*] Mode: ${YELLOW}SAFE (indicator-only)${NC}"
+else
+    echo -e "[*] Mode: ${RED}AGGRESSIVE (RCE payload testing)${NC}"
+fi
+
+if [[ "$NO_PAYLOAD_TEST" == "true" ]]; then
+    SCAN_CMD+=(--no-payload-test)
+fi
+
+if [[ "$NO_WAF_BYPASS" == "true" ]]; then
+    SCAN_CMD+=(--no-waf-bypass)
 fi
 
 echo ""
