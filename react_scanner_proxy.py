@@ -4240,8 +4240,8 @@ Environment Variables:
                        help='Output file for results')
     parser.add_argument('--format', choices=['json', 'csv', 'txt'], default='json',
                        help='Output format (default: json)')
-    parser.add_argument('--researcher', default='security-researcher',
-                       help='Bug bounty handle for X-Bug-Bounty-Handle header (default: security-researcher)')
+    parser.add_argument('--researcher', default='apskis',
+                       help='Bug bounty handle for X-Bug-Bounty-Handle header (default: apskis)')
     
     # Proxy settings
     parser.add_argument('--proxy',
