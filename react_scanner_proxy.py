@@ -4,8 +4,11 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks, Active RCE payload testing
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.19
+Version: v2.22
 Updated: December 2025
+
+v2.22 Changes:
+- Version bump to align with scanner suite
 
 v2.19 Changes (AGGRESSIVE MODE BY DEFAULT):
 - NEW: Active RCE payload testing with OS fingerprinting (enabled by default)
@@ -4117,9 +4120,12 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.19 - UPDATED December 2025',
+        description='React2Shell Scanner v2.22 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.22:
+  - Version bump to align with scanner suite
+
 UPDATES in v2.19 (AGGRESSIVE MODE BY DEFAULT):
   - NEW: Active RCE payload testing with OS fingerprinting (enabled by default)
   - NEW: Multiple payload variants (Assetnote math, lachlan2k POCs, PowerShell)
@@ -4340,7 +4346,7 @@ Environment Variables:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.19 - UPDATED December 2025      ║
+║       React2Shell Scanner v2.22 - UPDATED December 2025      ║
 ║   AGGRESSIVE MODE • RCE Payloads • OS Fingerprint • WAF Bypass║
 ╚═══════════════════════════════════════════════════════════════╝
     """)
