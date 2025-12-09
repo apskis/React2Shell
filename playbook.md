@@ -6,6 +6,22 @@ Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes
 
 ---
 
+## Table of Contents
+
+1. [What's New](#whats-new-in-v219)
+2. [Prerequisites](#prerequisites)
+3. [Initial Setup](#initial-setup)
+4. [Quick Start](#quick-start)
+5. [Understanding Scan Modes](#scan-modes)
+6. [Advanced Features](#advanced-features)
+7. [Results & Reporting](#results--reporting)
+8. [Running Scans](#running-scans)
+9. [Troubleshooting](#troubleshooting)
+10. [Command Reference](#command-reference)
+11. [References](#references)
+
+---
+
 ## What's New in v2.19+
 
 The scanner now includes **aggressive RCE payload testing by default**:
@@ -21,46 +37,196 @@ The scanner now includes **aggressive RCE payload testing by default**:
 
 ---
 
-## Quick Start
+## Prerequisites
 
-### 1. Set Environment Variables
+Before starting, ensure you have:
+
+- **Linux VPS** (Ubuntu/Debian recommended)
+- **Proxy service** account ([Webshare.io](https://proxy.webshare.io/) recommended)
+- **Optional:** NVD API key ([Request here](https://nvd.nist.gov/developers/request-an-api-key))
+- **Optional:** Webhook.site URL for callback verification
+
+---
+
+## Initial Setup
+
+### Step 1: Install Dependencies
 
 ```bash
-# Required: Proxy
-export PROXY="http://username:password@p.webshare.io:80"
+# Update system
+sudo apt update
 
-# Recommended: Callback for RCE verification
+# Install Python 3.8+ and pip
+sudo apt install python3 python3-pip python3-venv -y
+
+# Install Go 1.24+
+sudo rm -rf /usr/local/go
+cd /tmp
+wget https://go.dev/dl/go1.24.11.linux-amd64.tar.gz
+sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
+rm go1.24.11.linux-amd64.tar.gz
+
+# Update PATH
+echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
+source ~/.bashrc
+
+# Install Go tools
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+
+# Install jq and screen
+sudo apt install jq screen git -y
+```
+
+### Step 2: Setup Project
+
+```bash
+# Clone repository
+git clone <your-repo-url>
+cd React2Shell
+
+# Create virtual environment
+python3 -m venv venv
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Make scripts executable
+chmod +x *.py *.sh
+```
+
+### Step 3: Configure API Credentials
+
+#### Proxy (REQUIRED)
+
+Get credentials from [Webshare.io](https://proxy.webshare.io/):
+1. Dashboard → Proxy List → Rotating Residential
+2. Copy username and password
+
+**Set environment variable:**
+```bash
+export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
+```
+
+**Make it persistent (add to ~/.bashrc):**
+```bash
+echo 'export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Important:** Don't use `sudo` - it doesn't preserve environment variables.
+
+#### NVD API Key (Optional)
+
+Get free API key from [NVD](https://nvd.nist.gov/developers/request-an-api-key):
+
+**Set environment variable:**
+```bash
+export NVD_API_KEY="your-api-key-here"
+```
+
+**Make it persistent (add to ~/.bashrc):**
+```bash
+echo 'export NVD_API_KEY="your-api-key-here"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Benefits:**
+- Without key: Local CVE database only
+- With key: Live NVD queries, higher rate limits
+
+#### Callback URL (Recommended for RCE Verification)
+
+1. Go to https://webhook.site
+2. Copy your unique URL
+3. Set environment variable:
+
+```bash
 export CALLBACK_URL="https://webhook.site/YOUR-ID"
+```
 
-# Optional: NVD API for CVE correlation
-export NVD_API_KEY="your-api-key"
-
-# Add to ~/.bashrc for persistence
-echo 'export PROXY="http://user:pass@p.webshare.io:80"' >> ~/.bashrc
+**Make it persistent:**
+```bash
 echo 'export CALLBACK_URL="https://webhook.site/YOUR-ID"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-### 2. Run a Scan
+**What to look for:** When RCE is successful, your webhook receives `GET /YOUR-ID?r=11111`. The `r=11111` proves the server executed `$((41*271))`.
+
+---
+
+## Quick Start
+
+Once setup is complete, you can start scanning immediately:
+
+### 1. Configure Screen (Recommended for Long Scans)
+
+Screen keeps scans running after disconnecting from SSH. **Highly recommended** for production scans:
+
+**One-time setup:**
+```bash
+# Create screen configuration file
+cat > ~/.screenrc << 'EOF'
+# Enable scrollback buffer
+defscrollback 10000
+
+# Automatically detach on hangup (keeps session alive)
+autodetach on
+
+# Enable visual bell
+vbell off
+EOF
+```
+
+**Start a screen session:**
+```bash
+# Start new session with name
+screen -S scan-session
+
+# To detach: Press Ctrl+A, then D
+# To reattach later: screen -r scan-session
+# To list sessions: screen -ls
+```
+
+### 2. Create Target File
 
 ```bash
+echo "target.com" > domains.txt
+# Or add multiple domains, one per line
+```
+
+### 3. Run a Scan
+
+```bash
+# If using screen, you should already be in a screen session
+# If not, start one: screen -S scan-session
+
+# Activate virtual environment (if not already active)
+source venv/bin/activate
+
 # Full aggressive scan (default) - RCE payloads enabled
+# Note: If CALLBACK_URL is set as environment variable, it will be used automatically
 ./fast_scan.sh domains.txt program-name
 
-# With explicit callback URL
+# With explicit callback URL (overrides env var if set)
 ./fast_scan.sh domains.txt program-name --callback "https://webhook.site/YOUR-ID"
 
 # Safe mode (indicator-only, no RCE execution)
 ./fast_scan.sh domains.txt program-name --safe-mode
 ```
 
-### 3. Check Results
+**Important:** 
+- If `CALLBACK_URL` is set as an environment variable (from Initial Setup), aggressive mode will **automatically use it** for RCE verification. No need to specify `--callback` unless you want to override it.
+- If you're running a long scan, detach from screen (Ctrl+A, then D) so it continues running even if your SSH connection drops.
+
+### 4. Check Results
 
 ```bash
-# View results
+# View all RCE confirmed targets
 cat program-name-scan/program-name_results.json | jq '.[] | select(.rce_confirmed == true)'
 
-# Check for RCE confirmed targets
+# Get key details
 cat program-name-scan/program-name_results.json | jq '.[] | select(.rce_confirmed == true) | {url, payload: .rce_test.payload_used, endpoint: .rce_test.successful_endpoint}'
 ```
 
@@ -76,10 +242,12 @@ Sends RCE payloads to confirm vulnerability:
 ./fast_scan.sh domains.txt program-name
 ```
 
+**Automatic Callback Usage:** If `CALLBACK_URL` is set as an environment variable (configured in Initial Setup), aggressive mode will **automatically use it** for RCE verification. You don't need to specify `--callback` unless you want to override the environment variable.
+
 **What it does:**
 1. OS fingerprints target (Windows/Linux)
 2. Sends appropriate payloads (Unix shell / PowerShell)
-3. Checks for RCE confirmation (X-Action-Redirect header, response body, callback)
+3. Checks for RCE confirmation (X-Action-Redirect header, response body, callback if configured)
 4. If RCE confirmed → stops scanning, reports immediately
 5. If not confirmed → continues with indicator-based detection
 
@@ -141,7 +309,9 @@ No code execution, just detects indicators:
 
 ---
 
-## Payload Variants
+## Advanced Features
+
+### Payload Variants
 
 The scanner tries multiple payload variants based on OS:
 
@@ -157,9 +327,7 @@ The scanner tries multiple payload variants based on OS:
 - Response body
 - Callback URL parameter (`?r=11111`)
 
----
-
-## WAF Bypass
+### WAF Bypass
 
 If initial payload is blocked (403), scanner automatically tries WAF bypass:
 
@@ -170,108 +338,133 @@ If initial payload is blocked (403), scanner automatically tries WAF bypass:
 
 The junk data consists of random alphanumeric characters prepended to the payload body.
 
----
+### Callback Verification
 
-## Callback Verification
-
-For definitive RCE proof, use a callback URL:
-
-### Setup
-
-1. Go to https://webhook.site
-2. Copy your unique URL
-3. Set environment variable or use `--callback` flag
-
-### What to look for
-
-When RCE is successful, your webhook receives:
-```
-GET /YOUR-ID?r=11111
-```
-
-The `r=11111` proves the server executed `$((41*271))`.
+For definitive RCE proof, use a callback URL. See [Initial Setup - Step 3](#step-3-configure-api-credentials) for setup instructions.
 
 ---
 
-## VPS Setup
+## Results & Reporting
 
-### Install Dependencies
+### Output Files
 
-```bash
-# Update system
-sudo apt update
+All files in `{program}-scan/` folder:
 
-# Install Python 3.8+ and pip
-sudo apt install python3 python3-pip python3-venv -y
+| File | Description |
+|------|-------------|
+| `{program}_subs.txt` | Discovered subdomains |
+| `{program}_httpx.json` | Tech detection results |
+| `{program}_react.txt` | Filtered React/Next.js URLs |
+| `{program}_results.json` | **Main results with RCE confirmation** |
+| `{program}_cve_enriched.json` | CVE-enriched results |
+| `{program}_reports/` | Bug bounty reports |
 
-# Install Go 1.24+
-sudo rm -rf /usr/local/go
-cd /tmp
-wget https://go.dev/dl/go1.24.11.linux-amd64.tar.gz
-sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
-rm go1.24.11.linux-amd64.tar.gz
+### Results JSON Structure
 
-# Update PATH
-echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
-source ~/.bashrc
-
-# Install Go tools
-go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
-go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
-
-# Install jq and screen
-sudo apt install jq screen git -y
+```json
+{
+  "url": "https://target.com",
+  "rce_confirmed": true,
+  "confidence": "critical",
+  "confidence_score": 100,
+  "rce_test": {
+    "rce_confirmed": true,
+    "payload_used": "unix_shell",
+    "successful_endpoint": "/_next/rsc",
+    "os_detected": {"os": "linux", "confidence": "high"}
+  },
+  "request_details": {
+    "method": "POST",
+    "url": "https://target.com/_next/rsc",
+    "headers": {...},
+    "body": "...",
+    "response_status": 200
+  },
+  "curl_command": "curl -X POST ...",
+  "reproduction_steps": "... (full analyst guide) ..."
+}
 ```
 
-### Setup Project
+### Bug Bounty Reporting
 
-```bash
-# Clone repository
-git clone <your-repo-url>
-cd React2Shell
+#### For RCE Confirmed Findings
 
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate
+The `reproduction_steps` field in results JSON contains a complete analyst guide:
 
-# Install dependencies
-pip install -r requirements.txt
+1. **Vulnerability explanation** - CVE-2025-55182, affected versions
+2. **Callback setup** - webhook.site instructions
+3. **Request details** - headers, payload, expected result
+4. **Curl command** - ready to copy/paste
+5. **Verification methods** - what to look for
+6. **Impact statement** - CVSS 10.0, attack scenarios
+7. **Remediation** - upgrade instructions
 
-# Make scripts executable
-chmod +x *.py *.sh
-```
+#### Evidence to Collect
 
----
-
-## API Setup
-
-### Proxy (REQUIRED)
-
-Get credentials from [Webshare.io](https://proxy.webshare.io/):
-1. Dashboard → Proxy List → Rotating Residential
-2. Copy username and password
-
-```bash
-export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
-```
-
-**Important:** Don't use `sudo` - it doesn't preserve environment variables.
-
-### NVD API Key (Optional)
-
-Get free API key from [NVD](https://nvd.nist.gov/developers/request-an-api-key):
-
-```bash
-export NVD_API_KEY="your-api-key-here"
-```
-
-**Benefits:**
-- Without key: Local CVE database only
-- With key: Live NVD queries, higher rate limits
+1. Screenshot of RCE confirmation output
+2. Screenshot of webhook.site showing callback
+3. The curl command from results
+4. Response headers (especially `X-Action-Redirect`)
 
 ---
 
 ## Running Scans
+
+### Screen Configuration (Recommended for Long Scans)
+
+Screen allows scans to continue running after disconnecting from SSH. Configure it for better persistence:
+
+**Create/Edit screen configuration file:**
+```bash
+nano ~/.screenrc
+```
+
+**Recommended settings for persistence:**
+```bash
+# Enable scrollback buffer (useful for reviewing scan output)
+defscrollback 10000
+
+# Set escape key to Ctrl+A (default)
+escape ^Aa
+
+# Enable visual bell instead of beep
+vbell off
+
+# Automatically detach on hangup (keeps session alive)
+autodetach on
+
+# Enable logging (optional - saves session output)
+# logfile ~/screen-logs/screen-%t.log
+# log on
+```
+
+**Common screen commands:**
+```bash
+# Start new session with name
+screen -S scan-session
+
+# List all sessions
+screen -ls
+
+# Reattach to session
+screen -r scan-session
+
+# Reattach even if attached elsewhere
+screen -dr scan-session
+
+# Detach from current session: Ctrl+A, then D
+# Split window horizontally: Ctrl+A, then S
+# Switch between windows: Ctrl+A, then Tab
+# Kill current window: Ctrl+A, then K
+```
+
+**For automatic session recovery:**
+```bash
+# Add to ~/.bashrc to auto-start screen on login (optional)
+if [ -z "$STY" ]; then
+    screen -xRR
+fi
+```
 
 ### Full Attack Surface Scan
 
@@ -321,7 +514,37 @@ python3 math_poc.py -u https://target.com --callback "$CALLBACK_URL"
 
 ---
 
-## Command Options
+## Troubleshooting
+
+### "PROXY not set" error
+```bash
+export PROXY="http://user:pass@p.webshare.io:80"
+# Don't use sudo - it doesn't preserve env vars
+```
+
+### SSL/Certificate errors
+```bash
+# For internal domains with custom CA
+./fast_scan.sh domains.txt name --ca-cert /path/to/ca.pem
+```
+
+### Scan running slow
+```bash
+# Reduce threads
+./fast_scan.sh domains.txt name -t 20
+
+# Skip CVE correlation
+./fast_scan.sh domains.txt name --no-correlate
+```
+
+### RCE not confirming but indicators found
+- Target may have patched version
+- WAF may be blocking (try manually with WAF bypass)
+- Try different payload variant with `math_poc.py`
+
+---
+
+## Command Reference
 
 ### fast_scan.sh
 
@@ -338,7 +561,7 @@ Options:
   --no-correlate        Disable CVE correlation
 
 Aggressive Mode Options (v2.22):
-  --callback URL        Webhook for RCE verification
+  --callback URL        Webhook for RCE verification (or set CALLBACK_URL env var)
   --safe-mode           Indicator-only (no RCE testing)
   --no-payload-test     Disable RCE payloads
   --no-waf-bypass       Disable WAF bypass
@@ -370,100 +593,6 @@ Aggressive Mode (default ON):
   --no-waf-bypass       Disable WAF bypass only
   --no-cve-correlation  Disable CVE correlation
 ```
-
----
-
-## Output Files
-
-All files in `{program}-scan/` folder:
-
-| File | Description |
-|------|-------------|
-| `{program}_subs.txt` | Discovered subdomains |
-| `{program}_httpx.json` | Tech detection results |
-| `{program}_react.txt` | Filtered React/Next.js URLs |
-| `{program}_results.json` | **Main results with RCE confirmation** |
-| `{program}_cve_enriched.json` | CVE-enriched results |
-| `{program}_reports/` | Bug bounty reports |
-
-### Results JSON Structure
-
-```json
-{
-  "url": "https://target.com",
-  "rce_confirmed": true,
-  "confidence": "critical",
-  "confidence_score": 100,
-  "rce_test": {
-    "rce_confirmed": true,
-    "payload_used": "unix_shell",
-    "successful_endpoint": "/_next/rsc",
-    "os_detected": {"os": "linux", "confidence": "high"}
-  },
-  "request_details": {
-    "method": "POST",
-    "url": "https://target.com/_next/rsc",
-    "headers": {...},
-    "body": "...",
-    "response_status": 200
-  },
-  "curl_command": "curl -X POST ...",
-  "reproduction_steps": "... (full analyst guide) ..."
-}
-```
-
----
-
-## Bug Bounty Reporting
-
-### For RCE Confirmed Findings
-
-The `reproduction_steps` field in results JSON contains a complete analyst guide:
-
-1. **Vulnerability explanation** - CVE-2025-55182, affected versions
-2. **Callback setup** - webhook.site instructions
-3. **Request details** - headers, payload, expected result
-4. **Curl command** - ready to copy/paste
-5. **Verification methods** - what to look for
-6. **Impact statement** - CVSS 10.0, attack scenarios
-7. **Remediation** - upgrade instructions
-
-### Evidence to Collect
-
-1. Screenshot of RCE confirmation output
-2. Screenshot of webhook.site showing callback
-3. The curl command from results
-4. Response headers (especially `X-Action-Redirect`)
-
----
-
-## Troubleshooting
-
-### "PROXY not set" error
-```bash
-export PROXY="http://user:pass@p.webshare.io:80"
-# Don't use sudo - it doesn't preserve env vars
-```
-
-### SSL/Certificate errors
-```bash
-# For internal domains with custom CA
-./fast_scan.sh domains.txt name --ca-cert /path/to/ca.pem
-```
-
-### Scan running slow
-```bash
-# Reduce threads
-./fast_scan.sh domains.txt name -t 20
-
-# Skip CVE correlation
-./fast_scan.sh domains.txt name --no-correlate
-```
-
-### RCE not confirming but indicators found
-- Target may have patched version
-- WAF may be blocking (try manually with WAF bypass)
-- Try different payload variant with `math_poc.py`
 
 ---
 
