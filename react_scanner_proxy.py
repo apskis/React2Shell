@@ -4,8 +4,14 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks, Active RCE payload testing
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.24.0
+Version: v2.25.0
 Updated: December 2025
+
+v2.25.0 Changes:
+- OS fingerprinting enhancements: Extracts OS version information (Windows Server versions, Ubuntu/Debian/CentOS versions)
+- OS counting: Displays count of detected OS types (Windows, Linux, Unknown) in scan summary
+- NVD OS vulnerability search: Automatically queries NVD for OS-specific CVEs based on detected OS and versions
+- Enhanced CVE correlation: Includes OS statistics and OS-specific vulnerabilities in enriched reports
 
 v2.24.0 Changes:
 - Proxy IP tracking: Captures exit node IP used for each vulnerability detection
@@ -363,6 +369,8 @@ class PayloadTester:
             - os: 'windows', 'linux', 'unknown'
             - confidence: 'high', 'medium', 'low'
             - indicators: list of detection indicators
+            - version: OS version if detected (e.g., 'Windows Server 2019', 'Ubuntu 20.04')
+            - version_info: Additional version details
         """
         parsed = urlparse(url)
         host = parsed.netloc
@@ -370,6 +378,8 @@ class PayloadTester:
         indicators = []
         os_type = 'unknown'
         confidence = 'low'
+        os_version = None
+        version_info = {}
 
         if headers is None and response is not None:
             headers = dict(response.headers)
@@ -377,6 +387,7 @@ class PayloadTester:
         if headers:
             headers_lower = {k.lower(): v.lower() for k, v in headers.items()}
             server = headers_lower.get('server', '')
+            server_original = headers.get('Server', headers.get('server', ''))
 
             # Windows indicators
             windows_indicators = [
@@ -402,6 +413,57 @@ class PayloadTester:
             windows_score = sum(1 for match, desc in windows_indicators if match)
             linux_score = sum(1 for match, desc in linux_indicators if match)
 
+            # Extract version information
+            import re
+            
+            # Windows version extraction
+            if windows_score > 0:
+                # IIS version patterns: "Microsoft-IIS/10.0", "IIS/8.5"
+                iis_match = re.search(r'IIS[/\s]+(\d+\.\d+)', server_original, re.IGNORECASE)
+                if iis_match:
+                    iis_version = iis_match.group(1)
+                    version_info['iis_version'] = iis_version
+                    # Map IIS versions to Windows Server versions
+                    iis_to_windows = {
+                        '10.0': 'Windows Server 2016/2019',
+                        '8.5': 'Windows Server 2012 R2',
+                        '8.0': 'Windows Server 2012',
+                        '7.5': 'Windows Server 2008 R2',
+                        '7.0': 'Windows Server 2008'
+                    }
+                    if iis_version in iis_to_windows:
+                        os_version = iis_to_windows[iis_version]
+                
+                # Windows Server version in server header
+                win_match = re.search(r'Windows\s+Server\s+(\d{4})', server_original, re.IGNORECASE)
+                if win_match:
+                    os_version = f"Windows Server {win_match.group(1)}"
+            
+            # Linux version extraction
+            if linux_score > 0:
+                # Ubuntu version: "Ubuntu" or "Ubuntu/20.04"
+                ubuntu_match = re.search(r'Ubuntu[/\s]+(\d+\.\d+)', server_original, re.IGNORECASE)
+                if ubuntu_match:
+                    os_version = f"Ubuntu {ubuntu_match.group(1)}"
+                    version_info['ubuntu_version'] = ubuntu_match.group(1)
+                
+                # Debian version
+                debian_match = re.search(r'Debian[/\s]+(\d+)', server_original, re.IGNORECASE)
+                if debian_match:
+                    os_version = f"Debian {debian_match.group(1)}"
+                    version_info['debian_version'] = debian_match.group(1)
+                
+                # CentOS version
+                centos_match = re.search(r'CentOS[/\s]+(\d+)', server_original, re.IGNORECASE)
+                if centos_match:
+                    os_version = f"CentOS {centos_match.group(1)}"
+                    version_info['centos_version'] = centos_match.group(1)
+                
+                # Generic Linux kernel version (if present)
+                kernel_match = re.search(r'Linux[/\s]+(\d+\.\d+\.\d+)', server_original, re.IGNORECASE)
+                if kernel_match:
+                    version_info['kernel_version'] = kernel_match.group(1)
+
             # Collect matched indicators
             for match, desc in windows_indicators:
                 if match:
@@ -426,7 +488,9 @@ class PayloadTester:
         result = {
             'os': os_type,
             'confidence': confidence,
-            'indicators': indicators
+            'indicators': indicators,
+            'version': os_version,
+            'version_info': version_info
         }
 
         # Cache result
@@ -4214,9 +4278,14 @@ def save_results(results, output_format='json', output_file=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description='React2Shell Scanner v2.24.0 - UPDATED December 2025',
+        description='React2Shell Scanner v2.25.0 - UPDATED December 2025',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
+UPDATES in v2.25.0:
+- OS fingerprinting with version detection (Windows Server, Ubuntu, Debian, CentOS)
+- OS counting in scan summaries
+- NVD OS vulnerability correlation
+
 UPDATES in v2.24.0:
   - Proxy IP tracking: Captures exit node IP for each vulnerability detection
   - Enhanced reproduction steps with manual verification process
@@ -4449,7 +4518,7 @@ Environment Variables:
     # Print banner
     print("""
 ╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner v2.23.0 - UPDATED December 2025      ║
+║       React2Shell Scanner v2.25.0 - UPDATED December 2025      ║
 ║   AGGRESSIVE MODE • RCE Payloads • OS Fingerprint • WAF Bypass║
 ╚═══════════════════════════════════════════════════════════════╝
     """)

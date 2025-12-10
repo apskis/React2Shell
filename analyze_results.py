@@ -3,7 +3,7 @@
 Analyze scan results and generate bug bounty reports
 Includes threat context and WAF information
 
-Version: v2.23.0
+Version: v2.25.0
 Updated: December 2025
 """
 

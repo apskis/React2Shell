@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.23.0 - Aggressive Mode (RCE Payload Testing)
+# Version: v2.25.0 - Aggressive Mode (RCE Payload Testing)
 #
 
 set -e
@@ -55,7 +55,7 @@ usage() {
     echo "  --correlate-cves       Enable CVE correlation with NVD database"
     echo "  --no-correlate         Disable CVE correlation"
     echo ""
-    echo "v2.23.0 Aggressive Mode Options (enabled by default):"
+    echo "v2.25.0 Aggressive Mode Options (enabled by default):"
     echo "  --callback URL         Callback URL for RCE verification (or set CALLBACK_URL env)"
     echo "  --safe-mode            Disable active RCE testing (indicator-only scan)"
     echo "  --no-payload-test      Disable RCE payload testing"
@@ -86,7 +86,7 @@ ENABLE_LOG=false
 CA_CERT=""
 CORRELATE_CVES=false
 USE_CACHED_SUBS=""
-# v2.23.0 Aggressive mode options
+# v2.25.0 Aggressive mode options
 CALLBACK_URL="${CALLBACK_URL_ENV}"
 SAFE_MODE=false
 NO_PAYLOAD_TEST=false
@@ -161,7 +161,7 @@ while [[ $# -gt 0 ]]; do
                 shift
             fi
             ;;
-        # v2.23.0 Aggressive mode options
+        # v2.25.0 Aggressive mode options
         --callback)
             CALLBACK_URL="$2"
             shift 2
@@ -299,7 +299,7 @@ fi
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║     Attack Surface Scanner v2.23.0 - CVE Correlation Mode       ║"
+echo "║     Attack Surface Scanner v2.25.0 - CVE Correlation Mode       ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -486,7 +486,28 @@ echo ""
 echo -e "${YELLOW}[4/5] Correlating findings with CVE database...${NC}"
 
 CVE_COUNT=0
+OS_COUNT_WINDOWS=0
+OS_COUNT_LINUX=0
+OS_COUNT_UNKNOWN=0
+
+# Count OS types from all results (not just vulnerable ones)
+if [[ -f "$RESULTS_FILE" ]] && command -v jq &> /dev/null; then
+    # Count from os_detected field
+    OS_COUNT_WINDOWS=$(jq '[.[] | select(.os_detected.os == "windows")] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    OS_COUNT_LINUX=$(jq '[.[] | select(.os_detected.os == "linux")] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    OS_COUNT_UNKNOWN=$(jq '[.[] | select(.os_detected.os == "unknown" or .os_detected == null)] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    
+    # Also check rce_test.os_detected for RCE confirmed targets (may not be in os_detected)
+    RCE_WINDOWS=$(jq '[.[] | select(.rce_test.os_detected.os == "windows" and (.os_detected.os != "windows" or .os_detected == null))] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    RCE_LINUX=$(jq '[.[] | select(.rce_test.os_detected.os == "linux" and (.os_detected.os != "linux" or .os_detected == null))] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    
+    # Add RCE-only counts (avoid double counting)
+    OS_COUNT_WINDOWS=$((OS_COUNT_WINDOWS + RCE_WINDOWS))
+    OS_COUNT_LINUX=$((OS_COUNT_LINUX + RCE_LINUX))
+fi
+
 if [[ -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 && "$CORRELATE_CVES" == "true" ]]; then
+    
     # Build correlator command
     CORRELATOR_CMD=(python3 cve_correlator.py
         -i "$RESULTS_FILE"
@@ -546,6 +567,19 @@ else
 fi
 if [[ $CVE_COUNT -gt 0 ]]; then
     echo -e "  • ${RED}Related CVEs:        $CVE_COUNT${NC}"
+fi
+# OS count summary
+if [[ $OS_COUNT_WINDOWS -gt 0 || $OS_COUNT_LINUX -gt 0 || $OS_COUNT_UNKNOWN -gt 0 ]]; then
+    echo -e "  • OS Fingerprinting:"
+    if [[ $OS_COUNT_WINDOWS -gt 0 ]]; then
+        echo -e "      - Windows:          ${YELLOW}$OS_COUNT_WINDOWS${NC}"
+    fi
+    if [[ $OS_COUNT_LINUX -gt 0 ]]; then
+        echo -e "      - Linux:            ${YELLOW}$OS_COUNT_LINUX${NC}"
+    fi
+    if [[ $OS_COUNT_UNKNOWN -gt 0 ]]; then
+        echo -e "      - Unknown:          ${YELLOW}$OS_COUNT_UNKNOWN${NC}"
+    fi
 fi
 echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
 echo ""

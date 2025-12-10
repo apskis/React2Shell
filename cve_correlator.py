@@ -3,7 +3,7 @@
 CVE Correlator for React2Shell Scanner
 Queries NVD API and other sources to correlate scan findings with known CVEs
 
-Version: v2.23.0
+Version: v2.25.0
 """
 
 import os
@@ -375,6 +375,70 @@ class CVECorrelator:
 
         return unique_cves
 
+    def query_nvd_for_os(self, os_type: str, os_info: Dict) -> List[Dict]:
+        """
+        Query NVD for OS-specific vulnerabilities
+
+        Args:
+            os_type: 'windows' or 'linux'
+            os_info: OS detection information with version details
+
+        Returns:
+            List of OS-related CVEs from NVD
+        """
+        os_cves = []
+        keywords = []
+
+        # Build search keywords based on OS type and version
+        if os_type == 'windows':
+            keywords.append("Windows Server")
+            os_version = os_info.get('version', '')
+            if os_version:
+                # Extract year from version like "Windows Server 2019"
+                year_match = re.search(r'(\d{4})', os_version)
+                if year_match:
+                    year = year_match.group(1)
+                    keywords.append(f"Windows Server {year}")
+                keywords.append("Microsoft Windows")
+            else:
+                keywords.append("Microsoft Windows")
+        
+        elif os_type == 'linux':
+            os_version = os_info.get('version', '')
+            if os_version:
+                # Extract distribution and version
+                if 'Ubuntu' in os_version:
+                    ubuntu_match = re.search(r'Ubuntu\s+(\d+\.\d+)', os_version)
+                    if ubuntu_match:
+                        keywords.append(f"Ubuntu {ubuntu_match.group(1)}")
+                    keywords.append("Ubuntu")
+                elif 'Debian' in os_version:
+                    debian_match = re.search(r'Debian\s+(\d+)', os_version)
+                    if debian_match:
+                        keywords.append(f"Debian {debian_match.group(1)}")
+                    keywords.append("Debian")
+                elif 'CentOS' in os_version:
+                    centos_match = re.search(r'CentOS\s+(\d+)', os_version)
+                    if centos_match:
+                        keywords.append(f"CentOS {centos_match.group(1)}")
+                    keywords.append("CentOS")
+            keywords.append("Linux kernel")
+
+        # Query NVD for each keyword (limit to 2 to respect rate limits)
+        for keyword in keywords[:2]:
+            results = self.query_nvd(keyword, max_results=10)
+            os_cves.extend(results)
+
+        # Deduplicate by CVE ID
+        seen = set()
+        unique_cves = []
+        for cve in os_cves:
+            if cve['id'] not in seen:
+                seen.add(cve['id'])
+                unique_cves.append(cve)
+
+        return unique_cves
+
     def generate_enriched_report(self, scan_results: List[Dict],
                                   query_nvd: bool = True) -> Dict:
         """
@@ -389,12 +453,28 @@ class CVECorrelator:
         """
         enriched_results = []
         all_cves = {}
+        
+        # OS counting and version tracking
+        os_counts = {'windows': 0, 'linux': 0, 'unknown': 0}
+        os_versions = {'windows': set(), 'linux': set()}
+        os_cves = []  # OS-specific CVEs from NVD
 
         for result in scan_results:
             if not result.get('vulnerable'):
                 continue
 
             enriched = result.copy()
+
+            # Count OS types
+            os_info = result.get('os_detected') or result.get('rce_test', {}).get('os_detected', {})
+            os_type = os_info.get('os', 'unknown')
+            if os_type in os_counts:
+                os_counts[os_type] += 1
+                
+                # Track OS versions
+                os_version = os_info.get('version')
+                if os_version:
+                    os_versions[os_type].add(os_version)
 
             # Correlate with known CVEs
             correlated = self.correlate_findings(result)
@@ -413,13 +493,32 @@ class CVECorrelator:
             if query_nvd and self.api_key:
                 nvd_results = self.enrich_with_nvd(result)
                 enriched['nvd_cves'] = nvd_results
+                
+                # Query NVD for OS-specific vulnerabilities
+                if os_type != 'unknown':
+                    os_nvd_cves = self.query_nvd_for_os(os_type, os_info)
+                    if os_nvd_cves:
+                        os_cves.extend(os_nvd_cves)
 
             enriched_results.append(enriched)
+        
+        # Deduplicate OS CVEs
+        seen_os_cve_ids = set()
+        unique_os_cves = []
+        for cve in os_cves:
+            if cve['id'] not in seen_os_cve_ids:
+                seen_os_cve_ids.add(cve['id'])
+                unique_os_cves.append(cve)
 
         return {
             'generated_at': datetime.now().isoformat(),
             'total_vulnerable': len(enriched_results),
             'cve_summary': list(all_cves.values()),
+            'os_statistics': {
+                'counts': os_counts,
+                'versions': {k: list(v) for k, v in os_versions.items()},
+                'os_specific_cves': unique_os_cves[:20]  # Limit to top 20
+            },
             'enriched_results': enriched_results
         }
 
@@ -463,6 +562,24 @@ def main():
     print(f"{'='*60}")
     print(f"Vulnerable Targets: {report['total_vulnerable']}")
     print(f"Related CVEs Found: {len(report['cve_summary'])}")
+    
+    # Print OS statistics
+    if 'os_statistics' in report:
+        os_stats = report['os_statistics']
+        print(f"\nOS Fingerprinting Statistics:")
+        print(f"  Windows: {os_stats['counts']['windows']}")
+        print(f"  Linux: {os_stats['counts']['linux']}")
+        print(f"  Unknown: {os_stats['counts']['unknown']}")
+        
+        if os_stats['versions']['windows']:
+            print(f"  Windows Versions Detected: {', '.join(os_stats['versions']['windows'][:5])}")
+        if os_stats['versions']['linux']:
+            print(f"  Linux Versions Detected: {', '.join(os_stats['versions']['linux'][:5])}")
+        
+        if os_stats['os_specific_cves']:
+            print(f"\nOS-Specific CVEs Found: {len(os_stats['os_specific_cves'])}")
+            for cve in os_stats['os_specific_cves'][:5]:
+                print(f"  [{cve['severity']}] {cve['id']} - {cve['description'][:60]}...")
 
     # Clarify CVE sources
     local_cves = [c for c in report['cve_summary'] if c['id'] in KNOWN_CVES]

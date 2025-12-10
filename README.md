@@ -1,6 +1,6 @@
 # React2Shell Scanner
 
-**Version:** v2.24.0 | **Updated:** December 2025
+**Version:** v2.25.0 | **Updated:** December 2025
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and proxy IP tracking.
 
@@ -493,7 +493,7 @@ The scanner tries multiple payload variants based on OS:
 - Response body
 - Callback URL parameter (`?r=11111`)
 
-### Proxy IP Tracking (v2.24.0)
+### Proxy IP Tracking (v2.25.0)
 
 When a vulnerability is detected, the scanner automatically captures the proxy IP (exit node) that was used to initiate the payload request. This information is included in:
 
