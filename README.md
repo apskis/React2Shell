@@ -31,6 +31,7 @@ Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes
 - 📝 **Reproduction Steps** - Full instructions with manual verification process for bug bounty programs
 - 🔍 **Subdomain Discovery** - Integrated subfinder and httpx for attack surface mapping
 - 🌐 **Proxy IP Tracking** - Captures exit node IP used for each vulnerability detection
+- 🤖 **AI-Enhanced Reports** - Optional Claude AI integration for professional bug bounty reports with impact analysis
 
 ---
 
@@ -42,6 +43,7 @@ Before starting, ensure you have:
 - **Proxy service** account ([Webshare.io](https://proxy.webshare.io/) recommended)
 - **Optional:** NVD API key ([Request here](https://nvd.nist.gov/developers/request-an-api-key))
 - **Optional:** Webhook.site URL for callback verification
+- **Optional:** Anthropic API key for AI-enhanced reports ([Get here](https://console.anthropic.com/))
 
 ---
 
@@ -338,6 +340,47 @@ echo $CALLBACK_URL
 - When RCE is successful, your webhook receives: `GET /YOUR-ID?r=11111`
 - The `r=11111` parameter proves the server executed the math calculation `$((41*271))`
 - This provides definitive proof of code execution for bug bounty reports
+
+#### Anthropic API Key (Optional - AI-Enhanced Reports)
+
+The scanner can generate AI-enhanced bug bounty reports using Anthropic's Claude API. These reports include professional impact analysis, detailed reproduction steps, and context-aware remediation guidance.
+
+**Get Anthropic API Key:**
+
+1. Sign up at [Anthropic Console](https://console.anthropic.com/)
+2. Go to API Keys → Create Key
+3. Copy your API key (starts with `sk-ant-`)
+
+**Set environment variable:**
+```bash
+export ANTHROPIC_API_KEY="sk-ant-api03-your-key-here"
+```
+
+**Make it persistent (add to ~/.bashrc):**
+```bash
+echo 'export ANTHROPIC_API_KEY="sk-ant-api03-your-key-here"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+**Install the AI dependency:**
+```bash
+# From the React2Shell directory with venv activated
+pip install -e ".[ai]"
+# Or just: pip install anthropic>=0.39.0
+```
+
+**How it works:**
+- **With API key**: Reports are generated using Claude AI with professional bug bounty formatting, impact analysis, and step-by-step reproduction instructions
+- **Without API key**: Uses static template reports (still comprehensive, just not AI-enhanced)
+
+**Usage:**
+```bash
+# Generate AI-enhanced reports (after scanning)
+python -m src.reporting.cli -i results.json -o reports/ --ai
+
+# The scanner banner will show:
+# [+] Anthropic API key: sk-an•••••••••••••••... (AI reports available)
+```
 
 ---
 
@@ -1047,6 +1090,31 @@ All files in `{program}-scan/` folder:
 
 ### Bug Bounty Reporting
 
+#### AI-Enhanced Reports (Recommended)
+
+If you have an Anthropic API key configured, generate professional AI-enhanced reports:
+
+```bash
+# Generate AI-enhanced reports
+python -m src.reporting.cli -i results.json -o reports/ --ai
+
+# Or with explicit API key
+python -m src.reporting.cli -i results.json -o reports/ --ai --api-key "sk-ant-..."
+```
+
+**AI-enhanced reports include:**
+- **Executive Summary** - Non-technical overview for stakeholders
+- **Impact Analysis** - Business risk assessment with CVSS scoring
+- **Detailed Reproduction Steps** - Step-by-step manual verification process
+- **Technical Evidence** - Request/response details, curl commands
+- **Remediation Guidance** - Context-aware fix recommendations
+- **Professional Formatting** - Bug bounty platform-ready format
+
+**Static reports (default, no API key needed):**
+```bash
+python -m src.reporting.cli -i results.json -o reports/
+```
+
 #### For RCE Confirmed Findings
 
 The `reproduction_steps` field in results JSON contains a complete analyst guide:
@@ -1200,6 +1268,9 @@ python -m src.scan -f targets.txt --safe-mode
 
 # Generate reports (separate command)
 python -m src.reporting.cli -i results.json -o reports/ --confidence medium
+
+# Generate AI-enhanced reports (requires ANTHROPIC_API_KEY)
+python -m src.reporting.cli -i results.json -o reports/ --ai
 ```
 
 **Full Command Reference:**
@@ -1236,16 +1307,58 @@ Other:
   --log-file PATH       Log all output to file
 ```
 
+### Report Generation CLI
+
+Generate bug bounty reports from scan results:
+
+```bash
+python -m src.reporting.cli -i results.json -o reports/ [OPTIONS]
+```
+
+**Options:**
+```
+Required:
+  -i, --input FILE      Input JSON file from scanner
+
+Options:
+  -o, --output-dir DIR  Output directory for reports (default: reports/)
+  --confidence LEVEL    Minimum confidence level: high, medium, low, all (default: high)
+
+AI-Enhanced Reports:
+  --ai                  Enable AI-enhanced report generation
+  --api-key KEY         Anthropic API key (or set ANTHROPIC_API_KEY env var)
+
+Environment Variables:
+  ANTHROPIC_API_KEY     Anthropic API key for AI-enhanced reports
+```
+
+**Examples:**
+```bash
+# Static reports (no API key needed)
+python -m src.reporting.cli -i results.json -o reports/
+
+# AI-enhanced reports
+export ANTHROPIC_API_KEY="sk-ant-api03-..."
+python -m src.reporting.cli -i results.json -o reports/ --ai
+
+# AI reports with explicit key
+python -m src.reporting.cli -i results.json -o reports/ --ai --api-key "sk-ant-..."
+
+# Only high confidence findings
+python -m src.reporting.cli -i results.json -o reports/ --confidence high --ai
+```
+
 **Note:** The shell scripts (`./fast_scan.sh` and `./scan_program.sh`) internally use the new modular CLI (`python -m src.scan`). All functionality has been migrated to the modular architecture.
 
 ---
 
 ## Important Notes
 
-- **Automatic Environment Variable Usage**: 
+- **Automatic Environment Variable Usage**:
   - If `PROXY` is set as an environment variable, it will be used **automatically with highest priority** (even over `--proxy` command-line arguments). This allows you to set a default proxy globally.
   - If `CALLBACK_URL` is set as an environment variable, aggressive mode will automatically use it for RCE verification. No need to specify `--callback` unless you want to override it.
   - If `NVD_API_KEY` is set as an environment variable, it will be used automatically for enhanced CVE lookups.
+  - If `ANTHROPIC_API_KEY` is set as an environment variable, it will be available for AI-enhanced report generation (use `--ai` flag with reporting CLI).
 - **Screen Sessions**: Always use screen for long scans - detach (Ctrl+A, then D) so scans continue even if your SSH connection drops.
 - **Ethical Use**: The goal is to prove the vulnerability exists safely. Math calculations (41*271=11111) and callback verification are sufficient evidence. Never cause actual harm.
 
@@ -1290,8 +1403,9 @@ React2Shell/
 │   │   ├── database.py           # Local CVE database
 │   │   ├── nvd_client.py         # NVD API client
 │   │   └── correlator.py         # CVE correlator
-│   ├── reporting/                # Report generation (3 modules)
+│   ├── reporting/                # Report generation (4 modules)
 │   │   ├── generator.py          # Report generation
+│   │   ├── ai_enhancer.py        # AI-enhanced reports (Claude API)
 │   │   ├── analyzer.py           # Result analysis
 │   │   └── cli.py                # Report CLI
 │   └── discovery/                # Placeholder for future work
