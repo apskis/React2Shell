@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.22 - Aggressive Mode (RCE Payload Testing)
+# Version: v2.23.0 - Aggressive Mode (RCE Payload Testing)
 #
 
 set -e
@@ -18,12 +18,13 @@ NC='\033[0m' # No Color
 # Use environment variables if set
 PROXY_URL="${PROXY:-}"
 CALLBACK_URL_ENV="${CALLBACK_URL:-}"
+NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 
 # Print banner
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Fast React2Shell Scanner v2.22 - Aggressive Mode          ║"
+    echo "║     Fast React2Shell Scanner v2.23.0 - Aggressive Mode          ║"
     echo "║   RCE Payloads • OS Fingerprint • WAF Bypass • Callbacks      ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
@@ -68,7 +69,7 @@ usage() {
     echo "  CALLBACK_URL     Webhook URL for RCE verification (optional)"
     echo "  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)"
     echo ""
-    echo "v2.22 Aggressive Mode Options (enabled by default):"
+    echo "v2.23.0 Aggressive Mode Options (enabled by default):"
     echo "  --callback URL   Callback URL for RCE verification"
     echo "  --safe-mode      Disable active RCE testing (indicator-only)"
     echo "  --no-payload-test  Disable RCE payload testing"
@@ -121,7 +122,7 @@ CA_CERT=""
 CORRELATE_CVES=true
 USE_CACHED_SUBS=""
 USE_CACHED_REACT=""
-# v2.22 Aggressive mode options
+# v2.23.0 Aggressive mode options
 CALLBACK_URL="${CALLBACK_URL_ENV}"
 SAFE_MODE=false
 NO_PAYLOAD_TEST=false
@@ -218,7 +219,7 @@ while [[ $# -gt 0 ]]; do
                 shift
             fi
             ;;
-        # v2.22 Aggressive mode options
+        # v2.23.0 Aggressive mode options
         --callback)
             CALLBACK_URL="$2"
             shift 2
@@ -369,6 +370,29 @@ else
 fi
 echo -e "[*] Program name: ${YELLOW}$OUTPUT_PREFIX${NC}"
 echo -e "[*] Output folder: ${YELLOW}$OUTPUT_DIR/${NC}"
+
+# Mask proxy for display
+MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|' 2>/dev/null || echo "$PROXY_URL")
+echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
+
+# Mask NVD API key for display (show first 4 and last 4 chars)
+if [[ -n "$NVD_API_KEY_ENV" ]]; then
+    if [[ ${#NVD_API_KEY_ENV} -le 8 ]]; then
+        MASKED_NVD_KEY="****"
+    else
+        MASKED_NVD_KEY="${NVD_API_KEY_ENV:0:4}****${NVD_API_KEY_ENV: -4}"
+    fi
+    echo -e "[*] NVD API key: ${YELLOW}$MASKED_NVD_KEY${NC}"
+else
+    echo -e "[*] NVD API key: ${YELLOW}not set (using local CVE database)${NC}"
+fi
+
+if [[ -n "$CALLBACK_URL_ENV" ]]; then
+    echo -e "[*] Callback URL: ${YELLOW}$CALLBACK_URL_ENV${NC}"
+else
+    echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
+fi
+
 echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""
 

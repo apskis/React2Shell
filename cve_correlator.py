@@ -3,7 +3,7 @@
 CVE Correlator for React2Shell Scanner
 Queries NVD API and other sources to correlate scan findings with known CVEs
 
-Version: v2.22
+Version: v2.23.0
 """
 
 import os

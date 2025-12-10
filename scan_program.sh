@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.22 - Aggressive Mode (RCE Payload Testing)
+# Version: v2.23.0 - Aggressive Mode (RCE Payload Testing)
 #
 
 set -e
@@ -18,6 +18,7 @@ NC='\033[0m' # No Color
 # Use environment variables if set
 PROXY_URL="${PROXY:-}"
 CALLBACK_URL_ENV="${CALLBACK_URL:-}"
+NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 
 # Print usage
 usage() {
@@ -54,7 +55,7 @@ usage() {
     echo "  --correlate-cves       Enable CVE correlation with NVD database"
     echo "  --no-correlate         Disable CVE correlation"
     echo ""
-    echo "v2.22 Aggressive Mode Options (enabled by default):"
+    echo "v2.23.0 Aggressive Mode Options (enabled by default):"
     echo "  --callback URL         Callback URL for RCE verification (or set CALLBACK_URL env)"
     echo "  --safe-mode            Disable active RCE testing (indicator-only scan)"
     echo "  --no-payload-test      Disable RCE payload testing"
@@ -85,7 +86,7 @@ ENABLE_LOG=false
 CA_CERT=""
 CORRELATE_CVES=false
 USE_CACHED_SUBS=""
-# v2.22 Aggressive mode options
+# v2.23.0 Aggressive mode options
 CALLBACK_URL="${CALLBACK_URL_ENV}"
 SAFE_MODE=false
 NO_PAYLOAD_TEST=false
@@ -160,7 +161,7 @@ while [[ $# -gt 0 ]]; do
                 shift
             fi
             ;;
-        # v2.22 Aggressive mode options
+        # v2.23.0 Aggressive mode options
         --callback)
             CALLBACK_URL="$2"
             shift 2
@@ -286,9 +287,19 @@ REPORTS_DIR="${OUTPUT_DIR}/${PROGRAM_NAME}_${RESCAN_PREFIX}reports${TIMESTAMP}"
 # Mask credentials for display
 MASKED_PROXY=$(echo "$PROXY_URL" | sed 's|://[^:]*:[^@]*@|://****:****@|')
 
+# Mask NVD API key for display (show first 4 and last 4 chars)
+MASKED_NVD_KEY=""
+if [[ -n "$NVD_API_KEY_ENV" ]]; then
+    if [[ ${#NVD_API_KEY_ENV} -le 8 ]]; then
+        MASKED_NVD_KEY="****"
+    else
+        MASKED_NVD_KEY="${NVD_API_KEY_ENV:0:4}****${NVD_API_KEY_ENV: -4}"
+    fi
+fi
+
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║     Attack Surface Scanner v2.22 - CVE Correlation Mode       ║"
+echo "║     Attack Surface Scanner v2.23.0 - CVE Correlation Mode       ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -315,6 +326,16 @@ fi
 echo -e "[*] Program name: ${YELLOW}$PROGRAM_NAME${NC}"
 echo -e "[*] Output folder: ${YELLOW}$OUTPUT_DIR/${NC}"
 echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
+if [[ -n "$NVD_API_KEY_ENV" ]]; then
+    echo -e "[*] NVD API key: ${YELLOW}$MASKED_NVD_KEY${NC}"
+else
+    echo -e "[*] NVD API key: ${YELLOW}not set (using local CVE database)${NC}"
+fi
+if [[ -n "$CALLBACK_URL_ENV" ]]; then
+    echo -e "[*] Callback URL: ${YELLOW}$CALLBACK_URL_ENV${NC}"
+else
+    echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
+fi
 echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""
 
