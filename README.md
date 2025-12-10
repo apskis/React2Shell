@@ -428,6 +428,14 @@ echo $PROXY
 echo $CALLBACK_URL
 # Should show: https://webhook.site/YOUR-ID (if you set it)
 
+# Check NVD_API_KEY (optional but recommended for CVE correlation)
+echo $NVD_API_KEY
+# Should show: your-api-key-here (if you set it)
+
+# Check ANTHROPIC_API_KEY (optional for AI-enhanced reports)
+echo $ANTHROPIC_API_KEY
+# Should show: sk-ant-api03-your-key-here (if you set it)
+
 # If PROXY is not set, go back to Step 12 and configure it
 ```
 
