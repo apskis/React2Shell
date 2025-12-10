@@ -3,7 +3,7 @@
 Analyze scan results and generate bug bounty reports
 Includes threat context and WAF information
 
-Version: v2.25.0
+Version: v2.26.0
 Updated: December 2025
 """
 
@@ -318,6 +318,91 @@ def main():
         print(f"[+] Generated: {filename}")
     
     print(f"\n[✓] Reports saved to {args.output_dir}/")
+    
+    # Calculate bypass statistics
+    waf_bypass_blocks = 0
+    auth_bypass_blocks = 0
+    detected_wafs = set()
+    detected_cloud_providers = set()
+    cloud_provider_counts = {}
+    
+    for result in results:
+        # Count WAF bypass blocks
+        rce_test = result.get('rce_test', {})
+        if rce_test.get('all_attempts'):
+            for attempt in rce_test['all_attempts']:
+                if (attempt.get('waf_bypass') and 
+                    attempt.get('bypass_status') == 403 and
+                    not attempt.get('bypass_rce_check', {}).get('confirmed', False)):
+                    waf_bypass_blocks += 1
+                    break  # Count once per target
+        
+        # Count auth bypass blocks
+        auth_bypass = result.get('auth_bypass', {})
+        if (auth_bypass.get('tested') and 
+            auth_bypass.get('total_bypasses_attempted', 0) > 0 and
+            auth_bypass.get('successful_bypass_count', 0) == 0):
+            auth_bypass_blocks += 1
+        
+        # Collect detected WAFs
+        waf_protection = result.get('waf_protection', {})
+        if waf_protection.get('waf_types_detected'):
+            for waf_type in waf_protection['waf_types_detected']:
+                detected_wafs.add(waf_type)
+        
+        # Collect detected cloud providers
+        cloud_provider = result.get('cloud_provider', {})
+        if cloud_provider.get('providers_detected'):
+            for provider in cloud_provider['providers_detected']:
+                detected_cloud_providers.add(provider)
+        
+        # Count cloud providers
+        if cloud_provider.get('provider'):
+            provider = cloud_provider['provider']
+            cloud_provider_counts[provider] = cloud_provider_counts.get(provider, 0) + 1
+    
+    # Print bypass statistics
+    if waf_bypass_blocks > 0 or auth_bypass_blocks > 0 or detected_wafs or detected_cloud_providers:
+        print("\n" + "=" * 60)
+        print("BYPASS & FINGERPRINTING STATISTICS")
+        print("=" * 60)
+        if waf_bypass_blocks > 0:
+            print(f"WAF Bypasses Blocked: {waf_bypass_blocks}")
+        if auth_bypass_blocks > 0:
+            print(f"Auth Bypasses Blocked: {auth_bypass_blocks}")
+        if detected_wafs:
+            print(f"\nWAF Fingerprinting:")
+            print(f"  - Unique WAFs detected: {len(detected_wafs)}")
+            print(f"  - WAF types: {', '.join(sorted(detected_wafs))}")
+        if detected_cloud_providers or cloud_provider_counts:
+            print(f"\nCloud Provider Fingerprinting:")
+            if detected_cloud_providers:
+                print(f"  - Unique providers detected: {len(detected_cloud_providers)}")
+                print(f"  - Cloud providers: {', '.join(sorted(detected_cloud_providers))}")
+            if cloud_provider_counts:
+                total_cloud = sum(cloud_provider_counts.values())
+                print(f"  - Total cloud hosts: {total_cloud}")
+                
+                # Separate top 3 from others
+                top_three = ['AWS', 'Google Cloud', 'Azure']
+                top_three_counts = {k: v for k, v in cloud_provider_counts.items() if k in top_three}
+                other_counts = {k: v for k, v in cloud_provider_counts.items() if k not in top_three}
+                
+                # Show top 3 first
+                for provider in top_three:
+                    if provider in top_three_counts:
+                        print(f"    - {provider}: {top_three_counts[provider]}")
+                
+                # Show other providers
+                if other_counts:
+                    other_total = sum(other_counts.values())
+                    print(f"    - Other providers: {other_total}")
+                    for provider, count in sorted(other_counts.items(), key=lambda x: x[1], reverse=True):
+                        print(f"      - {provider}: {count}")
+        print("=" * 60)
+        print("\n[!] Review bypass statistics to adjust payloads if needed")
+        print("[!] Cloud provider info stored in JSON results for each URL")
+    
     print("\n[!] URGENT: Submit high-confidence findings immediately")
     print("[!] Active exploitation by APT groups ongoing since Dec 3")
 

@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.25.0 - Aggressive Mode (RCE Payload Testing)
+# Version: v2.26.0 - Enhanced Fingerprinting & Statistics
 #
 
 set -e
@@ -55,7 +55,7 @@ usage() {
     echo "  --correlate-cves       Enable CVE correlation with NVD database"
     echo "  --no-correlate         Disable CVE correlation"
     echo ""
-    echo "v2.25.0 Aggressive Mode Options (enabled by default):"
+    echo "v2.26.0 Enhanced Fingerprinting Options (enabled by default):"
     echo "  --callback URL         Callback URL for RCE verification (or set CALLBACK_URL env)"
     echo "  --safe-mode            Disable active RCE testing (indicator-only scan)"
     echo "  --no-payload-test      Disable RCE payload testing"
@@ -299,7 +299,7 @@ fi
 
 echo -e "${CYAN}"
 echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║     Attack Surface Scanner v2.25.0 - CVE Correlation Mode       ║"
+echo "║     Attack Surface Scanner v2.26.0 - Enhanced Fingerprinting    ║"
 echo "╚═══════════════════════════════════════════════════════════════╝"
 echo -e "${NC}"
 echo ""
@@ -581,6 +581,74 @@ if [[ $OS_COUNT_WINDOWS -gt 0 || $OS_COUNT_LINUX -gt 0 || $OS_COUNT_UNKNOWN -gt 
         echo -e "      - Unknown:          ${YELLOW}$OS_COUNT_UNKNOWN${NC}"
     fi
 fi
+
+# WAF and Auth Bypass Statistics
+if [[ -f "$RESULTS_FILE" ]] && command -v jq &> /dev/null; then
+    # Count WAF bypass blocks (from RCE test attempts)
+    WAF_BYPASS_BLOCKS=$(jq '[.[] | select(.rce_test.all_attempts[]? | .waf_bypass == true and .bypass_status == 403 and (.bypass_rce_check.confirmed // false) == false)] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    
+    # Count auth bypass blocks (all attempts failed)
+    AUTH_BYPASS_BLOCKS=$(jq '[.[] | select(.auth_bypass.tested == true and .auth_bypass.total_bypasses_attempted > 0 and .auth_bypass.successful_bypass_count == 0)] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    
+    # Collect all detected WAF types
+    DETECTED_WAFS=$(jq -r '[.[] | select(.waf_protection.waf_types_detected != null) | .waf_protection.waf_types_detected[]] | unique | .[]' "$RESULTS_FILE" 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//')
+    
+    # Collect all detected cloud providers
+    DETECTED_CLOUD_PROVIDERS=$(jq -r '[.[] | select(.cloud_provider.providers_detected != null) | .cloud_provider.providers_detected[]] | unique | .[]' "$RESULTS_FILE" 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//')
+    
+    # Count cloud providers (top 3)
+    AWS_COUNT=$(jq '[.[] | select(.cloud_provider.provider == "AWS")] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    GCP_COUNT=$(jq '[.[] | select(.cloud_provider.provider == "Google Cloud")] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    AZURE_COUNT=$(jq '[.[] | select(.cloud_provider.provider == "Azure")] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    
+    # Count other/unknown cloud providers
+    OTHER_CLOUD_COUNT=$(jq '[.[] | select(.cloud_provider.provider != null and .cloud_provider.provider != "AWS" and .cloud_provider.provider != "Google Cloud" and .cloud_provider.provider != "Azure")] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+    
+    # Get list of other providers
+    OTHER_PROVIDERS=$(jq -r '[.[] | select(.cloud_provider.provider != null and .cloud_provider.provider != "AWS" and .cloud_provider.provider != "Google Cloud" and .cloud_provider.provider != "Azure") | .cloud_provider.provider] | unique | .[]' "$RESULTS_FILE" 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//')
+    
+    TOTAL_CLOUD_COUNT=$((AWS_COUNT + GCP_COUNT + AZURE_COUNT + OTHER_CLOUD_COUNT))
+    
+    if [[ -n "$DETECTED_WAFS" || $WAF_BYPASS_BLOCKS -gt 0 || $AUTH_BYPASS_BLOCKS -gt 0 ]]; then
+        echo -e "  • Bypass Statistics:"
+        if [[ $WAF_BYPASS_BLOCKS -gt 0 ]]; then
+            echo -e "      - WAF bypasses blocked: ${YELLOW}$WAF_BYPASS_BLOCKS${NC}"
+        fi
+        if [[ $AUTH_BYPASS_BLOCKS -gt 0 ]]; then
+            echo -e "      - Auth bypasses blocked: ${YELLOW}$AUTH_BYPASS_BLOCKS${NC}"
+        fi
+        if [[ -n "$DETECTED_WAFS" ]]; then
+            echo -e "  • WAF Fingerprinting:"
+            echo -e "      - Detected WAFs: ${YELLOW}$DETECTED_WAFS${NC}"
+        fi
+    fi
+    
+    if [[ -n "$DETECTED_CLOUD_PROVIDERS" || $TOTAL_CLOUD_COUNT -gt 0 ]]; then
+        echo -e "  • Cloud Provider Fingerprinting:"
+        if [[ -n "$DETECTED_CLOUD_PROVIDERS" ]]; then
+            echo -e "      - Detected providers: ${YELLOW}$DETECTED_CLOUD_PROVIDERS${NC}"
+        fi
+        if [[ $TOTAL_CLOUD_COUNT -gt 0 ]]; then
+            echo -e "      - Total cloud hosts: ${YELLOW}$TOTAL_CLOUD_COUNT${NC}"
+            if [[ $AWS_COUNT -gt 0 ]]; then
+                echo -e "        - AWS: ${YELLOW}$AWS_COUNT${NC}"
+            fi
+            if [[ $GCP_COUNT -gt 0 ]]; then
+                echo -e "        - Google Cloud: ${YELLOW}$GCP_COUNT${NC}"
+            fi
+            if [[ $AZURE_COUNT -gt 0 ]]; then
+                echo -e "        - Azure: ${YELLOW}$AZURE_COUNT${NC}"
+            fi
+            if [[ $OTHER_CLOUD_COUNT -gt 0 ]]; then
+                echo -e "        - Other providers: ${YELLOW}$OTHER_CLOUD_COUNT${NC}"
+                if [[ -n "$OTHER_PROVIDERS" ]]; then
+                    echo -e "          (${YELLOW}$OTHER_PROVIDERS${NC})"
+                fi
+            fi
+        fi
+    fi
+fi
+
 echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
 echo ""
 echo -e "Output files:"

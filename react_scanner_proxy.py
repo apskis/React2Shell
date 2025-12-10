@@ -4,8 +4,16 @@ React2Shell (CVE-2025-55182) Multi-Target Scanner with Proxy Support
 Includes WAF detection, Flight protocol checks, Active RCE payload testing
 Supports Webshare.io proxy rotation with health checks
 
-Version: v2.25.0
+Version: v2.26.0
 Updated: December 2025
+
+v2.26.0 Changes:
+- Enhanced WAF fingerprinting: Detects 10+ WAF types (Cloudflare, Akamai, AWS WAF, Google Cloud Armor, Sucuri, Fastly, Imperva, Barracuda, F5 BIG-IP, FortiWeb, ModSecurity, Citrix NetScaler)
+- Cloud provider fingerprinting: Detects AWS, Google Cloud, Azure, and 15+ other cloud providers (DigitalOcean, Oracle, IBM, Alibaba, Tencent, Vultr, Linode, Hetzner, OVH, Scaleway, Cloudflare, Vercel, Netlify, Render, Railway)
+- WAF bypass block tracking: Counts how many times WAF bypass attempts were blocked
+- Auth bypass block tracking: Counts how many times auth bypass attempts were blocked
+- Comprehensive statistics: Bypass statistics and fingerprinting data in scan summaries and reports
+- Enhanced JSON results: Added fingerprinting_summary field for easy per-URL querying (WAF, cloud provider, OS, blocked status)
 
 v2.25.0 Changes:
 - OS fingerprinting enhancements: Extracts OS version information (Windows Server versions, Ubuntu/Debian/CentOS versions)
@@ -969,6 +977,13 @@ class PayloadTester:
                         attempt['bypass_status'] = bypass_response.status_code
                         attempt['bypass_rce_check'] = bypass_check
 
+                        # Track WAF bypass block if still 403 after bypass attempt
+                        if bypass_response.status_code == 403 and not bypass_check['confirmed']:
+                            # WAF bypass was attempted but still blocked
+                            # Note: We'll track this in the scanner, not here in PayloadTester
+                            # The scanner will check for this condition
+                            pass
+
                         if bypass_check['confirmed']:
                             result['rce_confirmed'] = True
                             result['payload_used'] = f"{payload_name}_waf_bypass"
@@ -1681,6 +1696,10 @@ class ReactScanner:
         self._cache_hits = 0
         self._auth_bypass_attempts = 0
         self._auth_bypass_successes = 0
+        self._auth_bypass_blocks = 0  # Count of auth bypass attempts that were blocked
+        self._waf_bypass_blocks = 0  # Count of WAF bypass attempts that were blocked
+        self._detected_wafs = set()  # Set of all detected WAF types across all targets
+        self._detected_cloud_providers = set()  # Set of all detected cloud providers across all targets
         self._rce_confirmed_targets = []  # Track confirmed RCE targets
 
     @property
@@ -1934,13 +1953,14 @@ class ReactScanner:
     
     def detect_waf_protection(self, url):
         """
-        NEW: Detect if target is behind WAF protection
+        Enhanced WAF fingerprinting - detects multiple WAF types and collects all detected WAFs
         Important because many sites now have React2Shell WAF rules
         """
         
         waf_indicators = {
             'protected': False,
             'waf_type': None,
+            'waf_types_detected': [],  # List of all detected WAFs
             'note': None
         }
         
@@ -1949,37 +1969,581 @@ class ReactScanner:
             return waf_indicators
         
         headers = response.headers
+        headers_lower = {k.lower(): v.lower() if isinstance(v, str) else v for k, v in headers.items()}
+        header_keys_lower = [k.lower() for k in headers.keys()]
+        server_header = headers.get('Server', '').lower()
+        all_headers_str = str(headers).lower()
         
-        # Check for WAF signatures
-        if 'cloudflare' in headers.get('Server', '').lower():
-            waf_indicators['protected'] = True
-            waf_indicators['waf_type'] = 'Cloudflare'
-            waf_indicators['note'] = 'Cloudflare WAF deployed React2Shell rules (Dec 2025)'
+        detected_wafs = []
         
-        elif 'akamai' in headers.get('Server', '').lower():
+        # Cloudflare detection
+        if ('cloudflare' in server_header or 
+            'cf-ray' in header_keys_lower or 
+            'cf-cache-status' in header_keys_lower or
+            'cf-request-id' in header_keys_lower):
+            detected_wafs.append('Cloudflare')
             waf_indicators['protected'] = True
-            waf_indicators['waf_type'] = 'Akamai'
-            waf_indicators['note'] = 'Akamai protection available'
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Cloudflare'
+                waf_indicators['note'] = 'Cloudflare WAF deployed React2Shell rules (Dec 2025)'
         
-        elif 'x-amz-cf-id' in headers or 'x-amz-request-id' in headers:
+        # Akamai detection
+        if ('akamai' in server_header or 
+            'x-akamai-transformed' in header_keys_lower or
+            'akamai' in all_headers_str):
+            detected_wafs.append('Akamai')
             waf_indicators['protected'] = True
-            waf_indicators['waf_type'] = 'AWS CloudFront/WAF'
-            waf_indicators['note'] = 'AWS WAF has React2Shell rules (Dec 2025)'
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Akamai'
+                waf_indicators['note'] = 'Akamai protection available'
         
-        elif any('goog' in str(k).lower() for k in headers.keys()):
+        # AWS CloudFront/WAF detection
+        if ('x-amz-cf-id' in header_keys_lower or 
+            'x-amz-request-id' in header_keys_lower or
+            'x-amzn-trace-id' in header_keys_lower or
+            'cloudfront' in server_header):
+            detected_wafs.append('AWS CloudFront/WAF')
             waf_indicators['protected'] = True
-            waf_indicators['waf_type'] = 'Google Cloud Armor'
-            waf_indicators['note'] = 'Google Cloud Armor has React2Shell rules (Dec 2025)'
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'AWS CloudFront/WAF'
+                waf_indicators['note'] = 'AWS WAF has React2Shell rules (Dec 2025)'
         
-        elif 'x-sucuri' in str(headers).lower():
+        # Google Cloud Armor detection
+        if (any('goog' in k for k in header_keys_lower) or
+            'x-cloud-trace-context' in header_keys_lower or
+            'google' in server_header):
+            detected_wafs.append('Google Cloud Armor')
             waf_indicators['protected'] = True
-            waf_indicators['waf_type'] = 'Sucuri'
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Google Cloud Armor'
+                waf_indicators['note'] = 'Google Cloud Armor has React2Shell rules (Dec 2025)'
         
-        elif 'x-fastly' in str(headers).lower():
+        # Sucuri detection
+        if ('x-sucuri' in all_headers_str or
+            'sucuri' in server_header):
+            detected_wafs.append('Sucuri')
             waf_indicators['protected'] = True
-            waf_indicators['waf_type'] = 'Fastly'
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Sucuri'
+                waf_indicators['note'] = 'Sucuri WAF protection detected'
+        
+        # Fastly detection
+        if ('x-fastly' in header_keys_lower or
+            'fastly' in server_header):
+            detected_wafs.append('Fastly')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Fastly'
+                waf_indicators['note'] = 'Fastly WAF protection detected'
+        
+        # Imperva/Incapsula detection
+        if ('x-iinfo' in header_keys_lower or
+            'incapsula' in server_header or
+            'imperva' in server_header):
+            detected_wafs.append('Imperva/Incapsula')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Imperva/Incapsula'
+                waf_indicators['note'] = 'Imperva/Incapsula WAF protection detected'
+        
+        # Barracuda detection
+        if ('barracuda' in server_header or
+            'barracuda' in all_headers_str):
+            detected_wafs.append('Barracuda')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Barracuda'
+                waf_indicators['note'] = 'Barracuda WAF protection detected'
+        
+        # F5 BIG-IP detection
+        if ('f5' in server_header or
+            'bigip' in server_header or
+            'x-f5' in header_keys_lower):
+            detected_wafs.append('F5 BIG-IP')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'F5 BIG-IP'
+                waf_indicators['note'] = 'F5 BIG-IP WAF protection detected'
+        
+        # FortiWeb detection
+        if ('fortiweb' in server_header or
+            'fortinet' in server_header):
+            detected_wafs.append('FortiWeb')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'FortiWeb'
+                waf_indicators['note'] = 'FortiWeb WAF protection detected'
+        
+        # ModSecurity detection
+        if ('mod_security' in server_header or
+            'modsecurity' in server_header or
+            'x-modsecurity' in header_keys_lower):
+            detected_wafs.append('ModSecurity')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'ModSecurity'
+                waf_indicators['note'] = 'ModSecurity WAF protection detected'
+        
+        # Citrix NetScaler detection
+        if ('netscaler' in server_header or
+            'citrix' in server_header or
+            'ns-cache' in header_keys_lower):
+            detected_wafs.append('Citrix NetScaler')
+            waf_indicators['protected'] = True
+            if not waf_indicators['waf_type']:
+                waf_indicators['waf_type'] = 'Citrix NetScaler'
+                waf_indicators['note'] = 'Citrix NetScaler WAF protection detected'
+        
+        # Check for generic WAF indicators (403 with specific response patterns)
+        if response.status_code == 403:
+            response_text = response.text.lower()
+            if ('blocked' in response_text or
+                'forbidden' in response_text or
+                'access denied' in response_text or
+                'security' in response_text):
+                # Generic WAF detected but type unknown
+                if not detected_wafs:
+                    detected_wafs.append('Unknown WAF')
+                    waf_indicators['protected'] = True
+                    if not waf_indicators['waf_type']:
+                        waf_indicators['waf_type'] = 'Unknown WAF'
+                        waf_indicators['note'] = 'WAF protection detected (type unknown)'
+        
+        waf_indicators['waf_types_detected'] = detected_wafs
         
         return waf_indicators
+    
+    def detect_cloud_provider(self, url, response=None):
+        """
+        Detect cloud provider (AWS, Google Cloud, Azure) with versioning information.
+        Returns dict with provider info, version, and confidence.
+        """
+        cloud_info = {
+            'provider': None,
+            'providers_detected': [],  # List of all detected providers
+            'version': None,
+            'version_info': {},
+            'confidence': 'low',
+            'indicators': []
+        }
+        
+        if response is None:
+            response = self.make_request(url)
+        
+        if not response:
+            return cloud_info
+        
+        headers = response.headers
+        headers_lower = {k.lower(): v.lower() if isinstance(v, str) else v for k, v in headers.items()}
+        header_keys_lower = [k.lower() for k in headers.keys()]
+        server_header = headers.get('Server', '').lower()
+        all_headers_str = str(headers).lower()
+        
+        detected_providers = []
+        
+        # AWS Detection
+        aws_indicators = []
+        aws_version = None
+        
+        if ('x-amz-cf-id' in header_keys_lower or
+            'x-amz-request-id' in header_keys_lower or
+            'x-amzn-trace-id' in header_keys_lower or
+            'x-amz-date' in header_keys_lower or
+            'cloudfront' in server_header or
+            'amazon' in server_header or
+            'ec2' in all_headers_str or
+            'aws' in all_headers_str):
+            
+            detected_providers.append('AWS')
+            aws_indicators.append('AWS header detected')
+            
+            # AWS CloudFront version detection
+            if 'x-amz-cf-id' in header_keys_lower:
+                aws_indicators.append('CloudFront CDN')
+                cloud_info['version_info']['service'] = 'CloudFront'
+            
+            # EC2 instance detection
+            if 'ec2' in all_headers_str:
+                aws_indicators.append('EC2 instance')
+                cloud_info['version_info']['service'] = 'EC2'
+            
+            # Try to detect AWS region from headers
+            for key in header_keys_lower:
+                if 'region' in key or 'az' in key:
+                    region_value = headers.get(key, '')
+                    if region_value:
+                        cloud_info['version_info']['region'] = region_value
+                        break
+            
+            # AWS Lambda detection
+            if 'lambda' in all_headers_str or 'x-amzn-requestid' in header_keys_lower:
+                aws_indicators.append('Lambda function')
+                cloud_info['version_info']['service'] = 'Lambda'
+            
+            if not cloud_info['version_info'].get('service'):
+                cloud_info['version_info']['service'] = 'AWS'
+            
+            if not cloud_info['provider']:
+                cloud_info['provider'] = 'AWS'
+                cloud_info['confidence'] = 'high'
+                cloud_info['indicators'] = aws_indicators
+        
+        # Google Cloud Detection
+        gcp_indicators = []
+        gcp_version = None
+        
+        if ('x-cloud-trace-context' in header_keys_lower or
+            'x-goog' in all_headers_str or
+            'google' in server_header or
+            'gce' in all_headers_str or
+            'gcp' in all_headers_str or
+            'appengine' in all_headers_str or
+            'cloud-run' in all_headers_str):
+            
+            detected_providers.append('Google Cloud')
+            gcp_indicators.append('Google Cloud header detected')
+            
+            # Google App Engine detection
+            if 'appengine' in all_headers_str or 'x-appengine' in header_keys_lower:
+                gcp_indicators.append('App Engine')
+                cloud_info['version_info']['service'] = 'App Engine'
+                
+                # Try to extract App Engine version
+                for key in header_keys_lower:
+                    if 'appengine' in key:
+                        version_value = headers.get(key, '')
+                        if version_value:
+                            gcp_version = version_value
+                            break
+            
+            # Google Cloud Run detection
+            if 'cloud-run' in all_headers_str or 'x-cloud-run' in header_keys_lower:
+                gcp_indicators.append('Cloud Run')
+                cloud_info['version_info']['service'] = 'Cloud Run'
+            
+            # Google Compute Engine (GCE) detection
+            if 'gce' in all_headers_str or 'compute' in all_headers_str:
+                gcp_indicators.append('Compute Engine')
+                cloud_info['version_info']['service'] = 'Compute Engine'
+            
+            # Try to detect GCP region
+            for key in header_keys_lower:
+                if 'region' in key or 'zone' in key:
+                    region_value = headers.get(key, '')
+                    if region_value:
+                        cloud_info['version_info']['region'] = region_value
+                        break
+            
+            if not cloud_info['version_info'].get('service'):
+                cloud_info['version_info']['service'] = 'Google Cloud Platform'
+            
+            if not cloud_info['provider']:
+                cloud_info['provider'] = 'Google Cloud'
+                cloud_info['confidence'] = 'high'
+                cloud_info['indicators'] = gcp_indicators
+                if gcp_version:
+                    cloud_info['version'] = gcp_version
+        
+        # Azure Detection
+        azure_indicators = []
+        azure_version = None
+        
+        if ('x-ms' in all_headers_str or
+            'azure' in server_header or
+            'azure' in all_headers_str or
+            'microsoft-azure' in all_headers_str or
+            any('x-ms-' in k for k in header_keys_lower)):
+            
+            detected_providers.append('Azure')
+            azure_indicators.append('Azure header detected')
+            
+            # Azure App Service detection
+            if 'x-aspnet-version' in header_keys_lower or 'x-powered-by' in header_keys_lower:
+                powered_by = headers.get('X-Powered-By', '')
+                if 'asp.net' in powered_by.lower():
+                    azure_indicators.append('App Service')
+                    cloud_info['version_info']['service'] = 'App Service'
+                    
+                    # Extract ASP.NET version
+                    import re
+                    aspnet_match = re.search(r'ASP\.NET[/\s]+(\d+\.\d+)', powered_by, re.IGNORECASE)
+                    if aspnet_match:
+                        azure_version = f"ASP.NET {aspnet_match.group(1)}"
+            
+            # Azure Functions detection
+            if 'x-functions' in header_keys_lower or 'functions' in all_headers_str:
+                azure_indicators.append('Functions')
+                cloud_info['version_info']['service'] = 'Functions'
+            
+            # Azure Container Instances
+            if 'x-container' in header_keys_lower:
+                azure_indicators.append('Container Instances')
+                cloud_info['version_info']['service'] = 'Container Instances'
+            
+            # Try to detect Azure region
+            for key in header_keys_lower:
+                if 'region' in key or 'location' in key:
+                    region_value = headers.get(key, '')
+                    if region_value:
+                        cloud_info['version_info']['region'] = region_value
+                        break
+            
+            if not cloud_info['version_info'].get('service'):
+                cloud_info['version_info']['service'] = 'Azure'
+            
+            if not cloud_info['provider']:
+                cloud_info['provider'] = 'Azure'
+                cloud_info['confidence'] = 'high'
+                cloud_info['indicators'] = azure_indicators
+                if azure_version:
+                    cloud_info['version'] = azure_version
+        
+        # Additional cloud detection via IP/hostname patterns (if available)
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(url)
+            hostname = parsed.hostname or ''
+            
+            # AWS hostname patterns
+            if ('.amazonaws.com' in hostname or
+                '.cloudfront.net' in hostname or
+                '.elb.amazonaws.com' in hostname):
+                if 'AWS' not in detected_providers:
+                    detected_providers.append('AWS')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'AWS'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('AWS hostname pattern')
+            
+            # Google Cloud hostname patterns
+            if ('.appspot.com' in hostname or
+                '.cloudfunctions.net' in hostname or
+                '.run.app' in hostname or
+                '.gcp.com' in hostname):
+                if 'Google Cloud' not in detected_providers:
+                    detected_providers.append('Google Cloud')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Google Cloud'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('GCP hostname pattern')
+            
+            # Azure hostname patterns
+            if ('.azurewebsites.net' in hostname or
+                '.azure.com' in hostname or
+                '.azurestaticapps.net' in hostname):
+                if 'Azure' not in detected_providers:
+                    detected_providers.append('Azure')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Azure'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Azure hostname pattern')
+            
+            # DigitalOcean detection
+            if ('.digitaloceanspaces.com' in hostname or
+                '.do' in hostname or
+                'digitalocean' in hostname):
+                if 'DigitalOcean' not in detected_providers:
+                    detected_providers.append('DigitalOcean')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'DigitalOcean'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('DigitalOcean hostname pattern')
+                    cloud_info['version_info']['service'] = 'DigitalOcean'
+            
+            # Oracle Cloud detection
+            if ('.oraclecloud.com' in hostname or
+                '.ocir.io' in hostname or
+                'oraclecloud' in hostname):
+                if 'Oracle Cloud' not in detected_providers:
+                    detected_providers.append('Oracle Cloud')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Oracle Cloud'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Oracle Cloud hostname pattern')
+                    cloud_info['version_info']['service'] = 'Oracle Cloud'
+            
+            # IBM Cloud detection
+            if ('.bluemix.net' in hostname or
+                '.cloud.ibm.com' in hostname or
+                'ibmcloud' in hostname):
+                if 'IBM Cloud' not in detected_providers:
+                    detected_providers.append('IBM Cloud')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'IBM Cloud'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('IBM Cloud hostname pattern')
+                    cloud_info['version_info']['service'] = 'IBM Cloud'
+            
+            # Alibaba Cloud detection
+            if ('.aliyuncs.com' in hostname or
+                '.alicloud.com' in hostname or
+                'aliyun' in hostname):
+                if 'Alibaba Cloud' not in detected_providers:
+                    detected_providers.append('Alibaba Cloud')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Alibaba Cloud'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Alibaba Cloud hostname pattern')
+                    cloud_info['version_info']['service'] = 'Alibaba Cloud'
+            
+            # Tencent Cloud detection
+            if ('.qcloud.com' in hostname or
+                '.tencentcloudapi.com' in hostname or
+                'tencent' in hostname):
+                if 'Tencent Cloud' not in detected_providers:
+                    detected_providers.append('Tencent Cloud')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Tencent Cloud'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Tencent Cloud hostname pattern')
+                    cloud_info['version_info']['service'] = 'Tencent Cloud'
+            
+            # Vultr detection
+            if ('.vultr.com' in hostname or
+                'vultr' in hostname):
+                if 'Vultr' not in detected_providers:
+                    detected_providers.append('Vultr')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Vultr'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Vultr hostname pattern')
+                    cloud_info['version_info']['service'] = 'Vultr'
+            
+            # Linode/Akamai detection
+            if ('.linode.com' in hostname or
+                '.linodeusercontent.com' in hostname or
+                'linode' in hostname):
+                if 'Linode' not in detected_providers:
+                    detected_providers.append('Linode')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Linode'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Linode hostname pattern')
+                    cloud_info['version_info']['service'] = 'Linode'
+            
+            # Hetzner detection
+            if ('.hetzner.cloud' in hostname or
+                '.hetzner.com' in hostname or
+                'hetzner' in hostname):
+                if 'Hetzner' not in detected_providers:
+                    detected_providers.append('Hetzner')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Hetzner'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Hetzner hostname pattern')
+                    cloud_info['version_info']['service'] = 'Hetzner'
+            
+            # OVH detection
+            if ('.ovh.net' in hostname or
+                '.ovhcloud.com' in hostname or
+                'ovh' in hostname):
+                if 'OVH' not in detected_providers:
+                    detected_providers.append('OVH')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'OVH'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('OVH hostname pattern')
+                    cloud_info['version_info']['service'] = 'OVH'
+            
+            # Scaleway detection
+            if ('.scw.cloud' in hostname or
+                '.scaleway.com' in hostname or
+                'scaleway' in hostname):
+                if 'Scaleway' not in detected_providers:
+                    detected_providers.append('Scaleway')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Scaleway'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Scaleway hostname pattern')
+                    cloud_info['version_info']['service'] = 'Scaleway'
+            
+            # Cloudflare Pages/Workers (edge computing)
+            if ('.pages.dev' in hostname or
+                '.workers.dev' in hostname or
+                'cloudflarepages' in hostname):
+                if 'Cloudflare' not in detected_providers:
+                    detected_providers.append('Cloudflare')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Cloudflare'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Cloudflare edge hostname pattern')
+                    if '.pages.dev' in hostname:
+                        cloud_info['version_info']['service'] = 'Cloudflare Pages'
+                    elif '.workers.dev' in hostname:
+                        cloud_info['version_info']['service'] = 'Cloudflare Workers'
+            
+            # Vercel detection (hosting platform)
+            if ('.vercel.app' in hostname or
+                '.vercel.com' in hostname or
+                'vercel' in hostname):
+                if 'Vercel' not in detected_providers:
+                    detected_providers.append('Vercel')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Vercel'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Vercel hostname pattern')
+                    cloud_info['version_info']['service'] = 'Vercel'
+            
+            # Netlify detection (hosting platform)
+            if ('.netlify.app' in hostname or
+                '.netlify.com' in hostname or
+                'netlify' in hostname):
+                if 'Netlify' not in detected_providers:
+                    detected_providers.append('Netlify')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Netlify'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Netlify hostname pattern')
+                    cloud_info['version_info']['service'] = 'Netlify'
+            
+            # Render detection (hosting platform)
+            if ('.render.com' in hostname or
+                'render' in hostname):
+                if 'Render' not in detected_providers:
+                    detected_providers.append('Render')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Render'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Render hostname pattern')
+                    cloud_info['version_info']['service'] = 'Render'
+            
+            # Railway detection (hosting platform)
+            if ('.railway.app' in hostname or
+                'railway' in hostname):
+                if 'Railway' not in detected_providers:
+                    detected_providers.append('Railway')
+                if not cloud_info['provider']:
+                    cloud_info['provider'] = 'Railway'
+                    cloud_info['confidence'] = 'high'
+                    cloud_info['indicators'].append('Railway hostname pattern')
+                    cloud_info['version_info']['service'] = 'Railway'
+            
+            # Check for generic cloud indicators (catch-all for unknown providers)
+            # Look for common cloud hosting patterns that might indicate other providers
+            if not cloud_info['provider']:
+                # Check for CDN/edge patterns
+                if any(pattern in hostname for pattern in ['.cdn.', '.edge.', '.static.', '.assets.']):
+                    if 'Other/Unknown' not in detected_providers:
+                        detected_providers.append('Other/Unknown')
+                    cloud_info['provider'] = 'Other/Unknown'
+                    cloud_info['confidence'] = 'low'
+                    cloud_info['indicators'].append('Generic CDN/edge pattern detected')
+                    cloud_info['version_info']['service'] = 'CDN/Edge (Unknown)'
+                
+                # Check for common cloud subdomain patterns
+                elif any(pattern in hostname for pattern in ['.cloud.', '.hosting.', '.server.', '.compute.']):
+                    if 'Other/Unknown' not in detected_providers:
+                        detected_providers.append('Other/Unknown')
+                    cloud_info['provider'] = 'Other/Unknown'
+                    cloud_info['confidence'] = 'low'
+                    cloud_info['indicators'].append('Generic cloud subdomain pattern detected')
+                    cloud_info['version_info']['service'] = 'Cloud Hosting (Unknown)'
+        except Exception:
+            pass
+        
+        cloud_info['providers_detected'] = detected_providers
+        
+        return cloud_info
     
     def check_headers(self, url):
         """Check response headers for React/Next.js indicators"""
@@ -2360,6 +2924,10 @@ class ReactScanner:
             self.log(f"[\033[92mAUTH BYPASS\033[0m] Found {len(bypass_results['successful_bypasses'])} bypass(es) for {endpoint}", "FOUND")
             if bypass_results['flight_protocol_on_bypass']:
                 self.log(f"[\033[91mCRITICAL\033[0m] Flight protocol confirmed on bypassed endpoint!", "FOUND")
+        elif bypass_results['total_attempts'] > 0 and len(bypass_results['successful_bypasses']) == 0:
+            # All auth bypass attempts failed - track as blocked
+            # Note: This will be tracked when processing the result in scan_target
+            pass
 
         return bypass_results
 
@@ -3823,6 +4391,17 @@ class ReactScanner:
 
             result['rce_test'] = rce_result
 
+            # Track WAF bypass blocks (WAF bypass attempted but still blocked)
+            if rce_result.get('all_attempts'):
+                for attempt in rce_result.get('all_attempts', []):
+                    if attempt.get('waf_bypass') and attempt.get('bypass_status') == 403:
+                        # WAF bypass was attempted but still returned 403
+                        bypass_check = attempt.get('bypass_rce_check', {})
+                        if not bypass_check.get('confirmed', False):
+                            # Bypass failed - still blocked
+                            self._waf_bypass_blocks += 1
+                            break  # Count once per target
+
             # If RCE CONFIRMED, stop scanning and report immediately
             if rce_result.get('rce_confirmed'):
                 result['rce_confirmed'] = True
@@ -3944,6 +4523,20 @@ class ReactScanner:
         # Step 1: Check for WAF protection
         waf_info = self.detect_waf_protection(url)
         result['waf_protection'] = waf_info
+        
+        # Track all detected WAFs
+        if waf_info.get('waf_types_detected'):
+            for waf_type in waf_info['waf_types_detected']:
+                self._detected_wafs.add(waf_type)
+        
+        # Step 1.5: Detect cloud provider
+        cloud_info = self.detect_cloud_provider(url, response)
+        result['cloud_provider'] = cloud_info
+        
+        # Track all detected cloud providers
+        if cloud_info.get('providers_detected'):
+            for provider in cloud_info['providers_detected']:
+                self._detected_cloud_providers.add(provider)
 
         if waf_info['protected']:
             self.log(f"WAF detected: {waf_info['waf_type']}", "WARN")
@@ -3966,6 +4559,13 @@ class ReactScanner:
         if self.enable_auth_bypass:
             endpoints, auth_bypass_results = self.check_rsc_endpoints_with_auth_bypass(url)
             result['auth_bypass'] = auth_bypass_results
+            
+            # Track auth bypass blocks (all attempts failed)
+            if (auth_bypass_results.get('tested') and 
+                auth_bypass_results.get('total_bypasses_attempted', 0) > 0 and
+                auth_bypass_results.get('successful_bypass_count', 0) == 0):
+                # All auth bypass attempts were blocked
+                self._auth_bypass_blocks += 1
         else:
             endpoints = self.check_rsc_endpoints(url)
             result['auth_bypass'] = {'tested': False}
@@ -4104,6 +4704,47 @@ class ReactScanner:
 
         result['confidence_score'] = score_result['score']
         result['score_factors'] = score_result['factors']
+        
+        # Add fingerprinting summary for easy querying per URL
+        # This consolidates all key information: WAF, cloud provider, OS, blocked status
+        fingerprinting_summary = {
+            'waf': {
+                'protected': waf_info.get('protected', False),
+                'waf_type': waf_info.get('waf_type'),
+                'waf_types_detected': waf_info.get('waf_types_detected', [])
+            },
+            'cloud_provider': {
+                'provider': cloud_info.get('provider'),
+                'providers_detected': cloud_info.get('providers_detected', []),
+                'version': cloud_info.get('version'),
+                'service': cloud_info.get('version_info', {}).get('service'),
+                'region': cloud_info.get('version_info', {}).get('region')
+            },
+            'os': result.get('os_detected') or result.get('rce_test', {}).get('os_detected', {}),
+            'blocked_status': {
+                'waf_bypass_blocked': False,
+                'auth_bypass_blocked': False
+            }
+        }
+        
+        # Check if WAF bypass was blocked
+        rce_test = result.get('rce_test', {})
+        if rce_test.get('all_attempts'):
+            for attempt in rce_test['all_attempts']:
+                if (attempt.get('waf_bypass') and 
+                    attempt.get('bypass_status') == 403 and
+                    not attempt.get('bypass_rce_check', {}).get('confirmed', False)):
+                    fingerprinting_summary['blocked_status']['waf_bypass_blocked'] = True
+                    break
+        
+        # Check if auth bypass was blocked
+        auth_bypass_info = result.get('auth_bypass', {})
+        if (auth_bypass_info.get('tested') and 
+            auth_bypass_info.get('total_bypasses_attempted', 0) > 0 and
+            auth_bypass_info.get('successful_bypass_count', 0) == 0):
+            fingerprinting_summary['blocked_status']['auth_bypass_blocked'] = True
+        
+        result['fingerprinting_summary'] = fingerprinting_summary
 
         # Determine vulnerability status based on score (Fix #4: Improved false positive filtering)
         # Requires minimum score of 35 for VULNERABLE status (stronger evidence required)
@@ -4731,11 +5372,65 @@ Environment Variables:
         print(f"\nAuth Bypass Testing:")
         print(f"  - Total bypass attempts: {scanner._auth_bypass_attempts}")
         print(f"  - Successful bypasses: {scanner._auth_bypass_successes}")
+        print(f"  - Auth bypasses blocked: {scanner._auth_bypass_blocks}")
         # Count targets with auth bypass findings
         auth_bypass_targets = [r for r in results if r.get('auth_bypass', {}).get('successful_bypass_count', 0) > 0]
         auth_bypass_with_rsc = [r for r in results if r.get('auth_bypass', {}).get('flight_protocol_on_bypass', False)]
         print(f"  - Targets with bypasses found: {len(auth_bypass_targets)}")
         print(f"  - Targets with RSC via bypass: {len(auth_bypass_with_rsc)}")
+    
+    # WAF bypass stats
+    if scanner.enable_waf_bypass:
+        print(f"\nWAF Bypass Testing:")
+        print(f"  - WAF bypasses blocked: {scanner._waf_bypass_blocks}")
+    
+    # WAF fingerprinting summary
+    if scanner._detected_wafs:
+        print(f"\nWAF Fingerprinting:")
+        print(f"  - Unique WAFs detected: {len(scanner._detected_wafs)}")
+        print(f"  - WAF types: {', '.join(sorted(scanner._detected_wafs))}")
+    
+    # Cloud provider fingerprinting summary
+    if scanner._detected_cloud_providers:
+        print(f"\nCloud Provider Fingerprinting:")
+        print(f"  - Unique providers detected: {len(scanner._detected_cloud_providers)}")
+        print(f"  - Cloud providers: {', '.join(sorted(scanner._detected_cloud_providers))}")
+        
+        # Count each provider
+        provider_counts = {}
+        top_three_count = 0  # AWS, Google Cloud, Azure
+        other_count = 0  # All other providers
+        
+        for result in results:
+            cloud_info = result.get('cloud_provider', {})
+            if cloud_info.get('provider'):
+                provider = cloud_info['provider']
+                provider_counts[provider] = provider_counts.get(provider, 0) + 1
+                
+                # Count top 3 vs others
+                if provider in ['AWS', 'Google Cloud', 'Azure']:
+                    top_three_count += 1
+                else:
+                    other_count += 1
+        
+        if provider_counts:
+            print(f"  - Provider counts:")
+            # Show top 3 first
+            for provider in ['AWS', 'Google Cloud', 'Azure']:
+                if provider in provider_counts:
+                    print(f"      - {provider}: {provider_counts[provider]}")
+            
+            # Show other providers
+            other_providers = {k: v for k, v in provider_counts.items() 
+                              if k not in ['AWS', 'Google Cloud', 'Azure']}
+            if other_providers:
+                print(f"      - Other providers:")
+                for provider, count in sorted(other_providers.items(), key=lambda x: x[1], reverse=True):
+                    print(f"        - {provider}: {count}")
+            
+            # Summary
+            if other_count > 0:
+                print(f"  - Summary: Top 3 providers: {top_three_count}, Other providers: {other_count}")
 
     # v2.19 - Payload testing stats
     if scanner.enable_payload_test and scanner.payload_tester:
