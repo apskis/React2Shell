@@ -1,6 +1,6 @@
 # React2Shell Scanner
 
-**Version:** v2.27.0 | **Updated:** December 2025
+**Version:** v2.27.1 | **Updated:** December 2025
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and proxy IP tracking.
 
@@ -272,6 +272,7 @@ echo $PROXY
 - Don't use `sudo` when setting environment variables - it doesn't preserve them
 - Replace `YOUR_USERNAME` and `YOUR_PASSWORD` with your actual Webshare.io credentials
 - The proxy URL format must be exactly: `http://username:password@p.webshare.io:80`
+- **Priority Order**: The `PROXY` environment variable has **highest priority** and will be used automatically if set, even if you also provide `--proxy` command-line arguments. This allows you to set a default proxy globally and override it only when needed.
 
 #### NVD API Key (Optional)
 
@@ -660,7 +661,7 @@ cat program-name_reports/*.md
 - ✅ **Auth bypass testing**: ENABLED (tests authentication bypass on protected endpoints)
 - ✅ **CVE correlation**: ENABLED (correlates findings with NVD database)
 - ✅ **Uses `CALLBACK_URL` env var** if set (for RCE verification via webhook)
-- ✅ **Uses `PROXY` env var** if set (for proxy rotation)
+- ✅ **Uses `PROXY` env var** if set (for proxy rotation) - **highest priority** (overrides command-line `--proxy` if both are set)
 - ✅ **Uses `NVD_API_KEY` env var** if set (for enhanced CVE lookups)
 
 **All aggressive features are ON by default** - the scanner will actively test for RCE vulnerabilities. Use `--safe-mode` to disable all active testing.
@@ -808,7 +809,8 @@ export CALLBACK_URL="https://webhook.site/YOUR-ID"
 echo "https://target.com" > single.txt
 
 # Run aggressive scan on specific targets
-python -m src.scan -f single.txt --proxy "$PROXY" --callback "$CALLBACK_URL" -o result.json
+# Note: PROXY and CALLBACK_URL env vars are used automatically if set
+python -m src.scan -f single.txt -o result.json
 ```
 
 ### Checking Results
@@ -823,6 +825,7 @@ cat program-name-scan/program-name_results.json | jq '.[] | select(.rce_confirme
 
 **Important Notes:**
 - If `CALLBACK_URL` is set as an environment variable (from Initial Setup), aggressive mode will **automatically use it** for RCE verification. No need to specify `--callback` unless you want to override it.
+- If `PROXY` is set as an environment variable, it will be used **automatically with highest priority** (even over `--proxy` command-line arguments). This allows you to set a default proxy globally.
 - Always use screen for long scans - detach (Ctrl+A, then D) so scans continue even if your SSH connection drops.
 
 ---
@@ -1107,7 +1110,7 @@ Usage: ./fast_scan.sh DOMAINS_FILE OUTPUT_PREFIX [OPTIONS]
        ./fast_scan.sh OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [OPTIONS]
 
 Options:
-  -p, --proxy URL       Proxy URL (or set PROXY env var)
+  -p, --proxy URL       Proxy URL (PROXY env var has priority if both are set)
   -t, --threads N       Number of threads (default: 50)
   -o, --output DIR      Output directory
   -d, --depth N         Subdomain depth (1-5)
@@ -1164,10 +1167,12 @@ Cache Options:
 **Example use cases for direct scanner:**
 ```bash
 # You already have targets from another tool
-cat my_targets.txt | python -m src.scan -f /dev/stdin --proxy "$PROXY"
+# Note: If PROXY env var is set, it will be used automatically (no need for --proxy)
+cat my_targets.txt | python -m src.scan -f /dev/stdin
 
 # Quick single target test
-python -m src.scan -u https://target.com --proxy "$PROXY" --callback "$CALLBACK"
+# Note: PROXY and CALLBACK_URL env vars are used automatically if set
+python -m src.scan -u https://target.com
 
 # Integration into your own script
 python -m src.scan -f targets.txt -o results.json && python my_custom_processor.py results.json
@@ -1179,13 +1184,12 @@ The scanner has been refactored into a modular architecture. You can use the dir
 # Basic usage - scan targets you already have
 python -m src.scan -f TARGETS [OPTIONS]
 
-# Single target
-python -m src.scan -u https://target.com --proxy "$PROXY"
+# Single target (PROXY and CALLBACK_URL env vars used automatically if set)
+python -m src.scan -u https://target.com
 
 # File-based scan with all options
+# Note: PROXY and CALLBACK_URL env vars have priority over --proxy/--callback flags
 python -m src.scan -f targets.txt \
-    --proxy "$PROXY" \
-    --callback "$CALLBACK_URL" \
     -o results.json \
     -v \
     -t 10 \
@@ -1204,7 +1208,7 @@ Required:
   -f, --file FILE       Target URLs file (or use -u for single URL)
 
 Options:
-  --proxy URL           Proxy URL (or PROXY env var)
+  --proxy URL           Proxy URL (PROXY env var has priority if both are set)
   -o, --output FILE      Output JSON file
   -v, --verbose         Verbose output
   -t, --threads N       Threads (default: 5)
@@ -1238,7 +1242,10 @@ Other:
 
 ## Important Notes
 
-- **Automatic Callback Usage**: If `CALLBACK_URL` is set as an environment variable, aggressive mode will automatically use it for RCE verification. No need to specify `--callback` unless you want to override it.
+- **Automatic Environment Variable Usage**: 
+  - If `PROXY` is set as an environment variable, it will be used **automatically with highest priority** (even over `--proxy` command-line arguments). This allows you to set a default proxy globally.
+  - If `CALLBACK_URL` is set as an environment variable, aggressive mode will automatically use it for RCE verification. No need to specify `--callback` unless you want to override it.
+  - If `NVD_API_KEY` is set as an environment variable, it will be used automatically for enhanced CVE lookups.
 - **Screen Sessions**: Always use screen for long scans - detach (Ctrl+A, then D) so scans continue even if your SSH connection drops.
 - **Ethical Use**: The goal is to prove the vulnerability exists safely. Math calculations (41*271=11111) and callback verification are sufficient evidence. Never cause actual harm.
 
@@ -1296,7 +1303,6 @@ React2Shell/
 │   ├── fast_scan.sh              # Fast scan wrapper
 │   └── scan_program.sh           # Full scan program
 ├── docs/                         # Documentation
-│   └── REFACTORING.md            # Refactoring details
 ├── .env.example                  # Environment variables template
 ├── requirements.txt              # Python dependencies
 ├── requirements-dev.txt          # Development dependencies
@@ -1314,8 +1320,6 @@ React2Shell/
 - ✅ **Documentation**: Comprehensive docstrings and structure docs
 - ✅ **Package Ready**: `pyproject.toml` for modern Python packaging
 - ✅ **Test Configuration**: `pytest.ini` for standardized testing
-
-See [docs/REFACTORING.md](docs/REFACTORING.md) and [docs/REFACTORING_COMPLETE.md](docs/REFACTORING_COMPLETE.md) for detailed information about the refactoring.
 
 ## License
 

@@ -22,7 +22,7 @@ from src.utils.validators import mask_credentials, mask_api_key
 from src.utils.logger import LogWriter
 
 
-VERSION = "v2.27.0"
+VERSION = "v2.27.1"
 
 
 def create_parser():
@@ -210,8 +210,18 @@ def main():
     print(f"[+] Local IP: {local_ip}")
     
     # Initialize proxy manager
+    # Priority: PROXY env var first, then command-line args
     proxy_manager = None
-    if args.proxy:
+    env_proxy = os.environ.get('PROXY')
+    
+    if env_proxy:
+        # Environment variable has highest priority
+        proxy_manager = ProxyManager(
+            proxy_url=env_proxy,
+            check_health=False
+        )
+        print(f"[+] Using proxy from environment: {mask_credentials(env_proxy)}")
+    elif args.proxy:
         proxy_manager = ProxyManager(
             proxy_url=args.proxy,
             check_health=False
@@ -239,7 +249,8 @@ def main():
     # Get public IP
     proxies = None
     if proxy_manager:
-        proxies = {'http': proxy_manager.rotating_proxy, 'https': proxy_manager.rotating_proxy}
+        # Use get_proxy() method which returns proper dict format
+        proxies = proxy_manager.get_proxy()
     public_ip = get_public_ip(proxies=proxies)
     print(f"[+] Public IP (exit node): {public_ip}")
     

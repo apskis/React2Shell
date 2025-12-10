@@ -101,7 +101,7 @@ React2Shell/
    - `src/reporting/cli.py` - CLI entry point
 
 **Status:** All old files have been removed. Migration to modular architecture is complete.
-- [ ] Update shell scripts to use new module paths
+- [x] Update shell scripts to use new module paths
 - [ ] Create comprehensive documentation
 
 ### Benefits
@@ -111,6 +111,25 @@ React2Shell/
 3. **Readability**: Clear structure shows project organization
 4. **Scalability**: Easy to add new features without bloating existing files
 5. **Collaboration**: Multiple developers can work on different modules
+
+---
+
+## v2.27.1 - Bug Fixes and Documentation Cleanup
+
+### Changes
+- Fixed shell scripts to use new modular paths (marked complete)
+- Removed unused refactoring documentation files
+- Updated documentation references
+- Code improvements and bug fixes in correlator, scanner, and proxy manager
+
+---
+
+## v2.27.0 - Project Structure Improvements
+
+### Changes
+- Completed modular refactoring migration
+- Updated shell scripts to use new module paths
+- Documentation improvements
 
 ---
 

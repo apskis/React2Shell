@@ -69,7 +69,11 @@ class CVECorrelator:
             matching_indicators = detected_indicators.intersection(cve_indicators)
             
             if matching_indicators:
-                relevance = len(matching_indicators) / len(cve_indicators) * 100
+                # Prevent division by zero
+                if len(cve_indicators) == 0:
+                    relevance = 0
+                else:
+                    relevance = len(matching_indicators) / len(cve_indicators) * 100
                 
                 # Check version match
                 version_match = False

@@ -151,7 +151,12 @@ class ReactScanner:
     
     def normalize_url(self, url: str) -> str:
         """Ensure URL has proper format"""
+        # Handle None or empty URLs
+        if not url:
+            return ""
         url = url.strip()
+        if not url:
+            return ""
         if not url.startswith(('http://', 'https://')):
             url = 'https://' + url
         return url
@@ -167,6 +172,20 @@ class ReactScanner:
             Scan result dictionary
         """
         url = self.normalize_url(url)
+        # Early return if URL is empty after normalization
+        if not url:
+            return {
+                'url': url or 'invalid',
+                'timestamp': datetime.now().isoformat(),
+                'vulnerable': False,
+                'confidence': 'none',
+                'confidence_score': 0,
+                'error': 'Empty or invalid URL',
+                'indicators': {},
+                'endpoints': [],
+                'findings': {},
+                'rce_confirmed': False,
+            }
         
         # Determine scan mode for logging
         if self.enable_payload_test and self.payload_tester:

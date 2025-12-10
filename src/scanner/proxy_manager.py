@@ -81,7 +81,7 @@ class ProxyManager:
         - Format 3: http://username:password@host:port
         """
         try:
-            with open(filename, 'r') as f:
+            with open(filename, 'r', encoding='utf-8') as f:
                 for line in f:
                     line = line.strip()
                     if not line or line.startswith('#'):
@@ -92,12 +92,22 @@ class ProxyManager:
                         self.proxies.append(line)
                     elif '@' in line:
                         # Format 2: username:password@host:port
-                        auth, server = line.split('@', 1)
-                        proxy_url = f"http://{auth}@{server}"
-                        self.proxies.append(proxy_url)
+                        try:
+                            auth, server = line.split('@', 1)
+                            if not auth or not server:
+                                print(f"[!] Warning: Invalid proxy format (empty auth or server): {line[:50]}")
+                                continue
+                            proxy_url = f"http://{auth}@{server}"
+                            self.proxies.append(proxy_url)
+                        except ValueError as e:
+                            print(f"[!] Warning: Error parsing proxy line: {line[:50]} - {str(e)}")
+                            continue
                     elif line.count(':') == 3:
                         # Format 1: host:port:username:password
                         parts = line.split(':')
+                        if len(parts) != 4:
+                            print(f"[!] Warning: Invalid proxy format (expected 4 parts, got {len(parts)}): {line[:50]}")
+                            continue
                         host, port, username, password = parts
                         proxy_url = f"http://{username}:{password}@{host}:{port}"
                         self.proxies.append(proxy_url)
