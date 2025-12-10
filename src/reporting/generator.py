@@ -1,25 +1,83 @@
 """
 Report generator for React2Shell scanner
 Generates bug bounty reports from scan results
+
+Supports AI-enhanced reports using Anthropic Claude API for:
+- Dynamic executive summaries
+- Tailored reproduction steps
+- Context-aware impact analysis
 """
 
+import os
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
+
+from .ai_enhancer import AIReportEnhancer
 
 
 class ReportGenerator:
-    """Generates bug bounty reports from scan results"""
-    
-    def generate_report(self, result: Dict) -> str:
+    """
+    Generates bug bounty reports from scan results.
+
+    Supports two modes:
+    - Static: Uses predefined templates (default, no API key needed)
+    - AI-Enhanced: Uses Claude API for dynamic, context-aware reports
+
+    Usage:
+        # Static mode (default)
+        generator = ReportGenerator()
+
+        # AI-enhanced mode
+        generator = ReportGenerator(use_ai=True)
+        # Requires ANTHROPIC_API_KEY environment variable
+
+        report = generator.generate_report(scan_result)
+    """
+
+    def __init__(
+        self,
+        use_ai: bool = False,
+        api_key: Optional[str] = None,
+        researcher: Optional[str] = None
+    ):
+        """
+        Initialize report generator.
+
+        Args:
+            use_ai: Enable AI-enhanced reports (requires Anthropic API key)
+            api_key: Anthropic API key (or set ANTHROPIC_API_KEY env var)
+            researcher: Bug bounty researcher handle for reports
+        """
+        self.use_ai = use_ai
+        self.researcher = researcher or os.environ.get('RESEARCHER_HANDLE', 'Security Researcher')
+        self.ai_enhancer: Optional[AIReportEnhancer] = None
+
+        if use_ai:
+            self.ai_enhancer = AIReportEnhancer(api_key=api_key)
+            if not self.ai_enhancer.is_available:
+                print("[WARN] AI enhancement requested but unavailable. Using static reports.")
+                print("[INFO] Set ANTHROPIC_API_KEY or install: pip install anthropic")
+                self.use_ai = False
+
+    def generate_report(self, result: Dict, force_static: bool = False) -> str:
         """
         Generate bug bounty report for a single target
-        
+
         Args:
             result: Scan result dictionary
-            
+            force_static: Force static template even if AI is enabled
+
         Returns:
             Markdown report string
         """
+        # Try AI-enhanced report first if enabled
+        if self.use_ai and self.ai_enhancer and not force_static:
+            ai_report = self.ai_enhancer.generate_enhanced_report(result)
+            if ai_report:
+                return ai_report
+            # Fall back to static if AI fails
+            print("[INFO] AI report generation failed, using static template")
+
         url = result['url']
         confidence = result.get('confidence', 'unknown')
         waf = result.get('waf_protection', {})
@@ -203,16 +261,18 @@ Thank you for your attention to this critical security issue.
         
         return report
     
-    def generate_summary(self, results: List[Dict]) -> str:
+    def generate_summary(self, results: List[Dict], force_static: bool = False) -> str:
         """
         Generate summary report for multiple results
-        
+
         Args:
             results: List of scan result dictionaries
-            
+            force_static: Force static template even if AI is enabled
+
         Returns:
             Summary report string
         """
+        # For multiple results, we use static summary but can enhance individual reports
         vulnerable = [r for r in results if r.get('vulnerable')]
         high_confidence = [r for r in vulnerable if r.get('confidence') == 'high']
         rce_confirmed = [r for r in results if r.get('rce_confirmed')]

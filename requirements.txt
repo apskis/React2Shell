@@ -4,6 +4,11 @@
 # For package installation, use: pip install -e .
 # For quick dependency install only: pip install -r requirements.txt
 
+# Core dependencies
 requests>=2.31.0
 urllib3>=2.0.0
+
+# Optional: AI-enhanced report generation
+# Install with: pip install -e ".[ai]" or uncomment below
+# anthropic>=0.39.0
 
