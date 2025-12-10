@@ -1,8 +1,8 @@
 # React2Shell Scanner
 
-**Version:** v2.23.0 | **Updated:** December 2025
+**Version:** v2.24.0 | **Updated:** December 2025
 
-Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, and automatic NVD CVE correlation.
+Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and proxy IP tracking.
 
 ## Table of Contents
 
@@ -28,8 +28,9 @@ Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes
 - ⚡ **Stop-on-RCE** - Scanning stops immediately when RCE confirmed
 - 🔔 **Callback Verification** - Webhook support for definitive proof
 - 📊 **NVD CVE Correlation** - Automatic search for related CVEs in National Vulnerability Database
-- 📝 **Reproduction Steps** - Full instructions for bug bounty analysts
+- 📝 **Reproduction Steps** - Full instructions with manual verification process for bug bounty programs
 - 🔍 **Subdomain Discovery** - Integrated subfinder and httpx for attack surface mapping
+- 🌐 **Proxy IP Tracking** - Captures exit node IP used for each vulnerability detection
 
 ---
 
@@ -492,6 +493,28 @@ The scanner tries multiple payload variants based on OS:
 - Response body
 - Callback URL parameter (`?r=11111`)
 
+### Proxy IP Tracking (v2.24.0)
+
+When a vulnerability is detected, the scanner automatically captures the proxy IP (exit node) that was used to initiate the payload request. This information is included in:
+
+- **JSON Results**: `request_details.proxy_ip` field contains the exit node IP address
+- **Console Output**: Displayed in the RCE confirmation banner under "REQUEST DETAILS"
+- **Tracking**: Useful for correlating detections with specific proxy IPs for analysis
+
+**Note:** The proxy IP is captured for your tracking purposes only. It is **not** included in the reproduction steps (which are designed for bug bounty programs to reproduce on their own infrastructure without proxy requirements).
+
+**Example:**
+```json
+{
+  "request_details": {
+    "method": "POST",
+    "url": "https://target.com/_next/rsc",
+    "headers": {...},
+    "proxy_ip": "203.0.113.42"
+  }
+}
+```
+
 ### WAF Bypass
 
 If initial payload is blocked (403), scanner automatically tries WAF bypass:
@@ -581,7 +604,9 @@ All files in `{program}-scan/` folder:
     "url": "https://target.com/_next/rsc",
     "headers": {...},
     "body": "...",
-    "response_status": 200
+    "response_status": 200,
+    "response_headers": {...},
+    "proxy_ip": "203.0.113.42"
   },
   "curl_command": "curl -X POST ...",
   "reproduction_steps": "... (full analyst guide) ..."
@@ -595,12 +620,15 @@ All files in `{program}-scan/` folder:
 The `reproduction_steps` field in results JSON contains a complete analyst guide:
 
 1. **Vulnerability explanation** - CVE-2025-55182, affected versions
-2. **Callback setup** - webhook.site instructions
-3. **Request details** - headers, payload, expected result
-4. **Curl command** - ready to copy/paste
-5. **Verification methods** - what to look for
-6. **Impact statement** - CVSS 10.0, attack scenarios
-7. **Remediation** - upgrade instructions
+2. **Manual verification process** - Step-by-step instructions for program to reproduce
+3. **Callback setup** - webhook.site instructions
+4. **Request details** - headers, payload, expected result
+5. **Curl command** - ready to copy/paste
+6. **Verification checklist** - What to look for to confirm exploitation
+7. **Impact statement** - CVSS 10.0, attack scenarios
+8. **Remediation** - upgrade instructions
+
+**Note:** The `proxy_ip` field in `request_details` captures the exit node IP that was used to initiate the payload. This is included for your tracking purposes but is not part of the reproduction steps (which are for the bug bounty program to reproduce on their own infrastructure).
 
 #### Evidence to Collect
 

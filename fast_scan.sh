@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.23.0 - Aggressive Mode (RCE Payload Testing)
+# Version: v2.24.0 - Aggressive Mode (RCE Payload Testing)
 #
 
 set -e
@@ -24,7 +24,7 @@ NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Fast React2Shell Scanner v2.23.0 - Aggressive Mode          ║"
+    echo "║     Fast React2Shell Scanner v2.24.0 - Aggressive Mode          ║"
     echo "║   RCE Payloads • OS Fingerprint • WAF Bypass • Callbacks      ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
@@ -69,7 +69,7 @@ usage() {
     echo "  CALLBACK_URL     Webhook URL for RCE verification (optional)"
     echo "  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)"
     echo ""
-    echo "v2.23.0 Aggressive Mode Options (enabled by default):"
+    echo "v2.24.0 Aggressive Mode Options (enabled by default):"
     echo "  --callback URL   Callback URL for RCE verification"
     echo "  --safe-mode      Disable active RCE testing (indicator-only)"
     echo "  --no-payload-test  Disable RCE payload testing"
@@ -122,7 +122,7 @@ CA_CERT=""
 CORRELATE_CVES=true
 USE_CACHED_SUBS=""
 USE_CACHED_REACT=""
-# v2.23.0 Aggressive mode options
+# v2.24.0 Aggressive mode options
 CALLBACK_URL="${CALLBACK_URL_ENV}"
 SAFE_MODE=false
 NO_PAYLOAD_TEST=false
@@ -219,7 +219,7 @@ while [[ $# -gt 0 ]]; do
                 shift
             fi
             ;;
-        # v2.23.0 Aggressive mode options
+        # v2.24.0 Aggressive mode options
         --callback)
             CALLBACK_URL="$2"
             shift 2
