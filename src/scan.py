@@ -46,9 +46,10 @@ Examples:
   python -m src.scan -f targets.txt --no-payload-test --no-waf-bypass
 
 Environment Variables:
-  PROXY         - Proxy URL (e.g., http://user:pass@p.webshare.io:80)
-  CALLBACK_URL  - Webhook URL for RCE verification
-  NVD_API_KEY   - NVD API key for CVE correlation
+  PROXY             - Proxy URL (e.g., http://user:pass@p.webshare.io:80)
+  CALLBACK_URL      - Webhook URL for RCE verification
+  NVD_API_KEY       - NVD API key for CVE correlation
+  ANTHROPIC_API_KEY - Anthropic API key for AI-enhanced reports
         """
     )
     
@@ -268,7 +269,15 @@ def main():
         print(f"[+] Using callback URL: {callback_url}")
     else:
         print(f"[*] Callback URL: not set (use --callback or CALLBACK_URL env var)")
-    
+
+    # Display Anthropic API key status (for AI-enhanced reports)
+    anthropic_key = os.environ.get('ANTHROPIC_API_KEY')
+    if anthropic_key:
+        masked_key = mask_api_key(anthropic_key)
+        print(f"[+] Anthropic API key: {masked_key} (AI reports available)")
+    else:
+        print(f"[*] Anthropic API key: not set (use ANTHROPIC_API_KEY for AI reports)")
+
     print()
     
     # Determine settings

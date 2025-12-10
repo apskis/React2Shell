@@ -35,10 +35,13 @@ class Config:
     
     # RCE testing
     callback_url: Optional[str] = None
-    
+
     # CVE correlation
     nvd_api_key: Optional[str] = None
-    
+
+    # AI-enhanced reports
+    anthropic_api_key: Optional[str] = None
+
     # Researcher info
     researcher: Optional[str] = None
     
@@ -53,6 +56,7 @@ class Config:
             proxy_url=os.environ.get('PROXY'),
             callback_url=os.environ.get('CALLBACK_URL'),
             nvd_api_key=os.environ.get('NVD_API_KEY'),
+            anthropic_api_key=os.environ.get('ANTHROPIC_API_KEY'),
         )
     
     def merge_with(self, **kwargs) -> 'Config':
