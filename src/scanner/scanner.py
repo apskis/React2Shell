@@ -218,6 +218,10 @@ class ReactScanner:
             'rce_confirmed': False,
         }
         
+        # Increment request counter
+        with self._request_count_lock:
+            self._request_count += 1
+
         # Step 0: Active RCE payload testing (if enabled)
         if self.enable_payload_test and self.payload_tester:
             # Get proxy if available
@@ -228,11 +232,24 @@ class ReactScanner:
             # Determine SSL verification
             verify_ssl = self.ca_cert if self.ca_cert else self.verify_ssl
 
-            # Run RCE payload test
+            # Pre-fingerprint OS to select appropriate payload
+            os_type = 'linux'  # Default
+            try:
+                # Quick header check for OS fingerprinting
+                quick_response = self.http_client.make_request(url, method='HEAD')
+                if quick_response:
+                    os_info = self.os_fingerprinter.fingerprint(url, response=quick_response)
+                    os_type = os_info.get('os', 'linux')
+                    result['os_info'] = os_info
+            except Exception:
+                pass  # Use default linux on error
+
+            # Run RCE payload test with detected OS type
             rce_result = self.payload_tester.test_rce(
                 url,
                 proxies=proxies,
                 verify_ssl=verify_ssl,
+                os_type=os_type,
                 enable_waf_bypass=self.enable_waf_bypass
             )
             result['rce_test'] = rce_result

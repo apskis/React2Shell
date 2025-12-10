@@ -274,7 +274,7 @@ class HTTPClient:
                     return None
                 
                 if self.verbose:
-                    print(f"[WARN] Proxy error (attempt {attempt + 1}/{max_retries})")
+                    print(f"[WARN] Proxy error (attempt {attempt + 1}/{MAX_RETRIES})")
                 if self.proxy_manager and proxies:
                     self.proxy_manager.mark_dead(proxies)
                     proxies = self.proxy_manager.get_proxy()
