@@ -11,6 +11,13 @@ from typing import Dict, List, Optional
 import re
 
 
+# NVD API rate limit constants (requests per second)
+NVD_RATE_LIMIT_WITH_KEY = 0.6  # ~50 requests/30 seconds with API key
+NVD_RATE_LIMIT_NO_KEY = 6.0    # ~5 requests/30 seconds without API key
+NVD_CACHE_TTL_HOURS = 24
+NVD_REQUEST_TIMEOUT = 30
+
+
 class NVDClient:
     """Client for querying NVD API"""
     
@@ -25,7 +32,7 @@ class NVDClient:
         self.api_key = api_key or os.environ.get('NVD_API_KEY')
         self.cache_dir = cache_dir
         self.nvd_base_url = "https://services.nvd.nist.gov/rest/json/cves/2.0"
-        self.rate_limit_delay = 0.6 if self.api_key else 6.0  # NVD rate limits
+        self.rate_limit_delay = NVD_RATE_LIMIT_WITH_KEY if self.api_key else NVD_RATE_LIMIT_NO_KEY
         self.last_request_time = 0
         
         # Create cache directory
@@ -51,9 +58,9 @@ class NVDClient:
             try:
                 with open(cache_path, 'r') as f:
                     cached = json.load(f)
-                # Check TTL (24 hours)
+                # Check TTL
                 cached_time = datetime.fromisoformat(cached.get('cached_at', '2000-01-01'))
-                if datetime.now() - cached_time < timedelta(hours=24):
+                if datetime.now() - cached_time < timedelta(hours=NVD_CACHE_TTL_HOURS):
                     return cached.get('data')
             except (json.JSONDecodeError, ValueError):
                 pass
@@ -103,7 +110,7 @@ class NVDClient:
                 self.nvd_base_url,
                 headers=headers,
                 params=params,
-                timeout=30
+                timeout=NVD_REQUEST_TIMEOUT
             )
             
             if response.status_code == 200:

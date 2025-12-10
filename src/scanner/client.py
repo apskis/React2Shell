@@ -18,9 +18,16 @@ from ..scanner.proxy_manager import ProxyManager
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
+# Request configuration constants
+MAX_RETRIES = 3
+RETRY_DELAY_SECONDS = 2
+DEFAULT_RATE_LIMIT_WAIT = 60
+MAX_RATE_LIMIT_WAIT = 300  # 5 minutes cap
+
+
 class HTTPClient:
     """HTTP client with proxy support, caching, and retry logic"""
-    
+
     # User agents for randomization
     USER_AGENTS = [
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -166,8 +173,7 @@ class HTTPClient:
         kwargs.setdefault('timeout', self.timeout)
         
         # Make request with retry logic
-        max_retries = 3
-        for attempt in range(max_retries):
+        for attempt in range(MAX_RETRIES):
             try:
                 if method.upper() == 'GET':
                     response = requests.get(url, **kwargs)
@@ -183,10 +189,10 @@ class HTTPClient:
                         try:
                             wait_time = int(retry_after)
                         except ValueError:
-                            wait_time = 60
-                        wait_time = min(wait_time, 300)  # Cap at 5 minutes
+                            wait_time = DEFAULT_RATE_LIMIT_WAIT
+                        wait_time = min(wait_time, MAX_RATE_LIMIT_WAIT)
                     else:
-                        wait_time = 60
+                        wait_time = DEFAULT_RATE_LIMIT_WAIT
                     if self.verbose:
                         print(f"[WARN] Rate limited on {url}, waiting {wait_time}s...")
                     time.sleep(wait_time)
@@ -242,10 +248,10 @@ class HTTPClient:
                         self.dead_host_tracker.mark_dead(host, "TLS_INTERNAL_ERROR")
                         return None
                 
-                if attempt < max_retries - 1:
-                    time.sleep(2)
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
-            
+
             except requests.exceptions.ProxyError as e:
                 error_str = str(e).lower()
                 proxy_block_indicators = [
@@ -274,15 +280,15 @@ class HTTPClient:
                     proxies = self.proxy_manager.get_proxy()
                     kwargs['proxies'] = proxies
                 
-                if attempt < max_retries - 1:
-                    time.sleep(2)
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
-            
+
             except requests.exceptions.Timeout:
                 if self.verbose:
-                    print(f"[WARN] Timeout (attempt {attempt + 1}/{max_retries})")
-                if attempt < max_retries - 1:
-                    time.sleep(2)
+                    print(f"[WARN] Timeout (attempt {attempt + 1}/{MAX_RETRIES})")
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
             
             except requests.exceptions.ConnectionError as e:
@@ -309,15 +315,15 @@ class HTTPClient:
                         self.dead_host_tracker.mark_dead(host, "DNS_FAILED")
                     return None
                 
-                if attempt < max_retries - 1:
-                    time.sleep(2)
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
-            
+
             except Exception as e:
                 if self.verbose:
                     print(f"[WARN] Request error: {str(e)[:80]}")
-                if attempt < max_retries - 1:
-                    time.sleep(2)
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(RETRY_DELAY_SECONDS)
                     continue
         
         return None

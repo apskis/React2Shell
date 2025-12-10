@@ -33,16 +33,15 @@ def get_public_ip(proxies: Optional[dict] = None, timeout: int = 5) -> str:
 def get_local_ip() -> str:
     """
     Get local IP address
-    
+
     Returns:
         Local IP address or 'unknown'
     """
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
+        # Use context manager to ensure socket is properly closed
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
     except Exception:
         return 'unknown'
 

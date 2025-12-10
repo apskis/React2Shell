@@ -5,76 +5,95 @@ Tracking utilities for dead hosts and other state
 import re
 import threading
 from typing import Set, Dict, Optional
-from collections import deque
 
-# Internal domain patterns (duplicated here to avoid circular import)
-INTERNAL_DOMAIN_PATTERNS = [
-    r'\.test\.',
-    r'\.internal\.',
-    r'\.corp\.',
-    r'\.local\.',
-    r'\.dev\.',
-    r'\.staging\.',
-    r'\.stage\.',
-    r'\.uat\.',
-    r'\.qa\.',
-    r'\.preprod\.',
-    r'-test\.',
-    r'-dev\.',
-    r'-staging\.',
-    r'-internal\.',
-    r'\.localhost',
-    r'\.localdomain',
-]
+# Import from scanner constants to avoid duplication
+try:
+    from ..scanner.constants import INTERNAL_DOMAIN_PATTERNS
+except ImportError:
+    # Fallback if import fails (e.g., when used standalone)
+    INTERNAL_DOMAIN_PATTERNS = [
+        r'\.test\.',
+        r'\.internal\.',
+        r'\.corp\.',
+        r'\.local\.',
+        r'\.dev\.',
+        r'\.staging\.',
+        r'\.stage\.',
+        r'\.uat\.',
+        r'\.qa\.',
+        r'\.preprod\.',
+        r'-test\.',
+        r'-dev\.',
+        r'-staging\.',
+        r'-internal\.',
+        r'\.localhost',
+        r'\.localdomain',
+    ]
 
 
 class DeadHostTracker:
     """
     Thread-safe tracker for dead hosts
-    
+
     Tracks hosts that are consistently failing to avoid retrying
     """
-    
+
     def __init__(self, max_size: int = 1000):
         """
         Initialize dead host tracker
-        
+
         Args:
             max_size: Maximum number of hosts to track
         """
         self.dead_hosts: Set[str] = set()
+        self.dead_host_reasons: Dict[str, str] = {}  # host -> reason mapping
         self.internal_hosts: Set[str] = set()
         self.proxy_blocked_hosts: Dict[str, str] = {}  # host -> reason mapping
         self.app_blocked_hosts: Dict[str, int] = {}    # host -> status_code
         self._lock = threading.Lock()
         self.max_size = max_size
-    
+
     def is_dead(self, host: str) -> bool:
         """
         Check if host is marked as dead
-        
+
         Args:
             host: Hostname or IP address
-            
+
         Returns:
             True if host is dead
         """
         with self._lock:
             return host in self.dead_hosts
-    
-    def mark_dead(self, host: str, reason: str = "") -> None:
+
+    def mark_dead(self, host: str, reason: str = "unknown") -> None:
         """
         Mark host as dead
-        
+
         Args:
             host: Hostname or IP address
-            reason: Optional reason for marking as dead
+            reason: Reason for marking as dead (e.g., 'CONNECTION_REFUSED', 'DNS_FAILED')
         """
         with self._lock:
             if len(self.dead_hosts) >= self.max_size:
-                # Remove oldest entries (simple FIFO)
+                # Remove oldest entries - clear both sets
                 self.dead_hosts.clear()
+                self.dead_host_reasons.clear()
             self.dead_hosts.add(host)
+            self.dead_host_reasons[host] = reason
+
+    def get_dead_reason(self, host: str) -> Optional[str]:
+        """
+        Get the reason a host was marked as dead
+
+        Args:
+            host: Hostname or IP address
+
+        Returns:
+            Reason string or None if not tracked
+        """
+        with self._lock:
+            return self.dead_host_reasons.get(host)
     
     def is_internal(self, host: str) -> bool:
         """

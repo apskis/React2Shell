@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.26.0 - Enhanced Fingerprinting & Statistics
+# Version: v2.27.1 - Bug fixes and code quality improvements
 #
 
 set -e
@@ -24,7 +24,7 @@ NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Fast React2Shell Scanner v2.26.0 - Enhanced Fingerprinting   ║"
+    echo "║        Fast React2Shell Scanner v2.27.1 - Modular Refactored   ║"
     echo "║   RCE Payloads • OS Fingerprint • WAF Bypass • Callbacks      ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"

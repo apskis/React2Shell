@@ -44,12 +44,25 @@ class LogWriter:
             self.log_file.flush()
 
     def close(self) -> None:
-        """Close log file with session footer"""
+        """Close log file with session footer and restore sys.stdout"""
         if self.log_file:
             self.log_file.write(f"\n{'='*60}\n")
             self.log_file.write(f"Session ended - {datetime.now().isoformat()}\n")
             self.log_file.write(f"{'='*60}\n")
             self.log_file.close()
+            self.log_file = None
+
+        # Restore original stdout
+        if sys.stdout is self:
+            sys.stdout = self.terminal
+
+    def __enter__(self) -> 'LogWriter':
+        """Context manager entry"""
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        """Context manager exit - ensures cleanup"""
+        self.close()
 
 
 def setup_logging(log_file: Optional[str] = None) -> LogWriter:

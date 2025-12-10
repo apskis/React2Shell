@@ -199,7 +199,7 @@ class ProxyManager:
     def get_proxy(self) -> Optional[Dict[str, str]]:
         """
         Get next proxy in rotation or return rotating endpoint (thread-safe)
-        
+
         Returns:
             Proxy dict with 'http' and 'https' keys, or None if no proxies available
         """
@@ -209,31 +209,39 @@ class ProxyManager:
                 'http': self.rotating_proxy,
                 'https': self.rotating_proxy
             }
-        
-        # Otherwise, use proxy list rotation with thread-safe queue
-        try:
-            proxy = self._proxy_queue.get_nowait()
-            # Put it back at the end for rotation
-            self._proxy_queue.put(proxy)
-            return {
-                'http': proxy,
-                'https': proxy
-            }
-        except queue.Empty:
-            # Refill queue if empty
-            with self._proxy_lock:
-                if not self.proxies:
-                    return None
-            self._refill_queue()
+
+        # Otherwise, use proxy list rotation with thread-safe operations
+        with self._proxy_lock:
             try:
                 proxy = self._proxy_queue.get_nowait()
+                # Put it back at the end for rotation
                 self._proxy_queue.put(proxy)
                 return {
                     'http': proxy,
                     'https': proxy
                 }
             except queue.Empty:
-                return None
+                # Refill queue if empty and proxies available
+                if not self.proxies:
+                    return None
+                # Refill without lock since we already hold it
+                while not self._proxy_queue.empty():
+                    try:
+                        self._proxy_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                for p in self.proxies:
+                    self._proxy_queue.put(p)
+                # Try again after refill
+                try:
+                    proxy = self._proxy_queue.get_nowait()
+                    self._proxy_queue.put(proxy)
+                    return {
+                        'http': proxy,
+                        'https': proxy
+                    }
+                except queue.Empty:
+                    return None
     
     def mark_dead(self, proxy_dict: Optional[Dict[str, str]]) -> None:
         """

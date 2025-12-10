@@ -4,8 +4,10 @@ Vulnerability detection logic for React2Shell scanner
 
 import re
 import json
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from urllib.parse import urljoin
+
+import requests
 
 from .constants import (
     FLIGHT_PROTOCOL_PATTERNS,
@@ -18,24 +20,24 @@ from .client import HTTPClient
 
 class VulnerabilityDetector:
     """Detects React2Shell vulnerabilities"""
-    
+
     def __init__(self, http_client: HTTPClient, verbose: bool = False):
         """
         Initialize vulnerability detector
-        
+
         Args:
             http_client: HTTP client instance
             verbose: Whether to log verbosely
         """
         self.client = http_client
         self.verbose = verbose
-    
-    def log(self, message: str, level: str = "INFO"):
+
+    def log(self, message: str, level: str = "INFO") -> None:
         """Log message if verbose"""
         if self.verbose:
             print(f"[{level}] {message}")
-    
-    def check_headers(self, url: str) -> tuple:
+
+    def check_headers(self, url: str) -> Tuple[Optional[requests.Response], Dict[str, Any]]:
         """
         Check response headers for React/Next.js indicators
         

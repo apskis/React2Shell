@@ -2,22 +2,22 @@
 WAF detection and fingerprinting for React2Shell scanner
 """
 
-from typing import Dict, Any, Optional, Set
+from typing import Dict, Any, Optional, Set, Callable
 import requests
 
 
 class WAFDetector:
     """Detects and fingerprints WAF protection"""
-    
+
     def __init__(self):
         """Initialize WAF detector"""
         self._detected_wafs: Set[str] = set()  # Set of all detected WAF types
-    
+
     def detect_waf_protection(
         self,
         url: str,
         response: Optional[requests.Response] = None,
-        make_request_func: Optional[callable] = None
+        make_request_func: Optional[Callable[..., Optional[requests.Response]]] = None
     ) -> Dict[str, Any]:
         """
         Enhanced WAF fingerprinting - detects multiple WAF types and collects all detected WAFs
@@ -199,7 +199,7 @@ class WAFDetector:
         self,
         url: str,
         response: Optional[requests.Response] = None,
-        make_request_func: Optional[callable] = None
+        make_request_func: Optional[Callable[..., Optional[requests.Response]]] = None
     ) -> Dict[str, Any]:
         """
         Detect cloud provider (AWS, Google Cloud, Azure) with versioning information.

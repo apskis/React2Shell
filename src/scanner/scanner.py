@@ -224,23 +224,33 @@ class ReactScanner:
             proxies = None
             if self.proxy_manager:
                 proxies = self.proxy_manager.get_proxy()
-            
+
             # Determine SSL verification
             verify_ssl = self.ca_cert if self.ca_cert else self.verify_ssl
-            
+
             # Run RCE payload test
-            # Note: This would need to be implemented in PayloadTester
-            # For now, we'll skip this step in the refactored version
-            # rce_result = self.payload_tester.test_rce(url, proxies=proxies, verify_ssl=verify_ssl)
-            # result['rce_test'] = rce_result
-            
-            # If RCE confirmed, return early
-            # if rce_result.get('rce_confirmed'):
-            #     result['rce_confirmed'] = True
-            #     result['vulnerable'] = True
-            #     result['confidence'] = 'critical'
-            #     result['confidence_score'] = 100
-            #     return result
+            rce_result = self.payload_tester.test_rce(
+                url,
+                proxies=proxies,
+                verify_ssl=verify_ssl,
+                enable_waf_bypass=self.enable_waf_bypass
+            )
+            result['rce_test'] = rce_result
+
+            # If RCE confirmed, return early with critical status
+            if rce_result.get('rce_confirmed'):
+                result['rce_confirmed'] = True
+                result['vulnerable'] = True
+                result['confidence'] = 'critical'
+                result['confidence_score'] = 100
+                result['assessment_reason'] = f"RCE CONFIRMED via {rce_result.get('payload_used')} at {rce_result.get('successful_endpoint')}"
+                self.log(f"[!!!] RCE CONFIRMED: {url}", "FOUND")
+
+                # Track confirmed RCE
+                with self._request_count_lock:
+                    self._rce_confirmed_targets.append(url)
+
+                return result
         
         # Step 1: Check headers and get initial response
         response, header_indicators = self.detector.check_headers(url)
