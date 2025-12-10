@@ -1,6 +1,6 @@
 # React2Shell Scanner
 
-**Version:** v2.26.0 | **Updated:** December 2025
+**Version:** v2.27.0 | **Updated:** December 2025
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and proxy IP tracking.
 
@@ -47,58 +47,160 @@ Before starting, ensure you have:
 
 ## Installation & Setup
 
-### Step 1: Install Dependencies
+Complete VPS setup guide - follow each step in order.
+
+### Step 1: Connect to Your VPS
 
 ```bash
-# Update system
+# SSH into your VPS (replace with your details)
+ssh root@your-vps-ip
+# Or if using a non-root user:
+ssh username@your-vps-ip
+```
+
+### Step 2: Update System Packages
+
+```bash
+# Update package list
 sudo apt update
 
+# Upgrade existing packages (optional but recommended)
+sudo apt upgrade -y
+```
+
+### Step 3: Install Python and Basic Tools
+
+```bash
 # Install Python 3.8+ and pip
 sudo apt install python3 python3-pip python3-venv -y
 
-# Install Go 1.24+
-sudo rm -rf /usr/local/go
-cd /tmp
-wget https://go.dev/dl/go1.24.11.linux-amd64.tar.gz
-sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
-rm go1.24.11.linux-amd64.tar.gz
+# Verify Python installation
+python3 --version
+# Should show Python 3.8 or higher
 
-# Update PATH
-echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
-source ~/.bashrc
-
-# Install Go tools
-go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
-go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
-
-# Install jq and screen
-sudo apt install jq screen git -y
+# Install git (needed to clone repository)
+sudo apt install git -y
 ```
 
-### Step 2: Setup Project
+### Step 4: Install Go Programming Language
 
 ```bash
-# Clone repository
-git clone https://github.com/apskis/React2Shell.git
-cd React2Shell
+# Remove any existing Go installation
+sudo rm -rf /usr/local/go
 
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate
+# Download Go 1.24.11 (latest stable)
+cd /tmp
+wget https://go.dev/dl/go1.24.11.linux-amd64.tar.gz
 
-# Install dependencies
-pip install -r requirements.txt
+# Extract Go to /usr/local
+sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
 
-# Make scripts executable
-chmod +x *.py *.sh
+# Clean up downloaded file
+rm go1.24.11.linux-amd64.tar.gz
+
+# Add Go to PATH (permanent)
+echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
+
+# Reload shell configuration
+source ~/.bashrc
+
+# Verify Go installation
+go version
+# Should show: go version go1.24.11 linux/amd64
 ```
 
-### Step 3: Configure Screen (Recommended for Long Scans)
+### Step 5: Install Go Tools (subfinder and httpx)
+
+```bash
+# Install subfinder (subdomain enumeration tool)
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+
+# Install httpx (HTTP probing and tech detection)
+go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+
+# Verify tools are installed
+subfinder -version
+httpx -version
+```
+
+### Step 6: Install Additional Utilities
+
+```bash
+# Install jq (JSON processor - needed for parsing scan results)
+sudo apt install jq -y
+
+# Install screen (keeps scans running after SSH disconnect)
+sudo apt install screen -y
+
+# Verify installations
+jq --version
+screen -v
+```
+
+### Step 7: Clone React2Shell Repository
+
+```bash
+# Navigate to home directory (or wherever you want the project)
+cd ~
+
+# Clone the repository
+git clone https://github.com/apskis/React2Shell.git
+
+# Enter the project directory
+cd React2Shell
+
+# Verify you're in the right place
+pwd
+# Should show: /root/React2Shell (or /home/username/React2Shell)
+```
+
+### Step 8: Create Python Virtual Environment
+
+```bash
+# Create virtual environment (isolates Python dependencies)
+python3 -m venv venv
+
+# Activate virtual environment
+source venv/bin/activate
+
+# You should see (venv) in your prompt now
+# Example: (venv) root@vps:~/React2Shell#
+```
+
+### Step 9: Install Python Dependencies
+
+```bash
+# Make sure virtual environment is activated (you should see (venv) in prompt)
+# If not, run: source venv/bin/activate
+
+# Upgrade pip to latest version
+pip install --upgrade pip
+
+# Install project dependencies
+pip install -r requirements.txt
+
+# Verify installation
+pip list
+# Should show: requests, urllib3
+```
+
+### Step 10: Make Scripts Executable
+
+```bash
+# Make shell scripts executable
+chmod +x scripts/*.sh
+
+# Verify scripts are executable
+ls -la scripts/
+# Should show 'x' (executable) permissions
+```
+
+### Step 11: Configure Screen (Recommended for Long Scans)
 
 Screen keeps scans running after disconnecting from SSH. **Highly recommended** for production scans:
 
-**Create screen configuration file:**
 ```bash
+# Create screen configuration file
 cat > ~/.screenrc << 'EOF'
 # Enable scrollback buffer (useful for reviewing scan output)
 defscrollback 10000
@@ -109,45 +211,67 @@ autodetach on
 # Enable visual bell instead of beep
 vbell off
 EOF
+
+# Verify configuration file was created
+cat ~/.screenrc
 ```
 
-**Common screen commands:**
+**Screen Commands Reference:**
 ```bash
-# Start new session with name
+# Start new screen session with a name
 screen -S scan-session
 
-# List all sessions
+# List all screen sessions
 screen -ls
 
-# Reattach to session
+# Reattach to a session
 screen -r scan-session
 
-# Reattach even if attached elsewhere
+# Reattach even if attached elsewhere (force)
 screen -dr scan-session
 
-# Detach from current session: Ctrl+A, then D
+# Detach from current session: Press Ctrl+A, then press D
+# (Hold Ctrl, press A, release, then press D)
 ```
 
-### Step 4: Configure API Credentials
+### Step 12: Configure API Credentials
 
 #### Proxy (REQUIRED)
 
-Get credentials from [Webshare.io](https://proxy.webshare.io/):
-1. Dashboard → Proxy List → Rotating Residential
-2. Copy username and password
+**Get Proxy Credentials:**
 
-**Set environment variable:**
+1. Sign up at [Webshare.io](https://proxy.webshare.io/) (or use existing account)
+2. Go to Dashboard → Proxy List → Rotating Residential
+3. Copy your username and password
+
+**Set Proxy Environment Variable:**
+
 ```bash
+# Replace YOUR_USERNAME and YOUR_PASSWORD with your actual credentials
 export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
+
+# Verify it's set
+echo $PROXY
+# Should show your proxy URL (credentials will be visible)
 ```
 
-**Make it persistent (add to ~/.bashrc):**
+**Make Proxy Persistent (Survives Reboots):**
+
 ```bash
+# Add to ~/.bashrc so it loads on every login
 echo 'export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"' >> ~/.bashrc
+
+# Reload configuration
 source ~/.bashrc
+
+# Verify it's still set
+echo $PROXY
 ```
 
-**Important:** Don't use `sudo` - it doesn't preserve environment variables.
+**Important Notes:**
+- Don't use `sudo` when setting environment variables - it doesn't preserve them
+- Replace `YOUR_USERNAME` and `YOUR_PASSWORD` with your actual Webshare.io credentials
+- The proxy URL format must be exactly: `http://username:password@p.webshare.io:80`
 
 #### NVD API Key (Optional)
 
@@ -180,75 +304,366 @@ Results are saved in the enriched report file (`*_enriched.json`) with CVE detai
 
 #### Callback URL (Recommended for RCE Verification)
 
-1. Go to https://webhook.site
-2. Copy your unique URL
-3. Set environment variable:
+**Get Callback URL:**
+
+1. Open https://webhook.site in your browser
+2. Copy your unique URL (looks like: `https://webhook.site/unique-id-here`)
+3. Keep the browser tab open to monitor callbacks
+
+**Set Callback Environment Variable:**
 
 ```bash
+# Replace YOUR-ID with the unique ID from webhook.site
 export CALLBACK_URL="https://webhook.site/YOUR-ID"
+
+# Verify it's set
+echo $CALLBACK_URL
 ```
 
-**Make it persistent:**
+**Make Callback Persistent:**
+
 ```bash
+# Add to ~/.bashrc
 echo 'export CALLBACK_URL="https://webhook.site/YOUR-ID"' >> ~/.bashrc
+
+# Reload configuration
 source ~/.bashrc
+
+# Verify it's still set
+echo $CALLBACK_URL
 ```
 
-**What to look for:** When RCE is successful, your webhook receives `GET /YOUR-ID?r=11111`. The `r=11111` proves the server executed `$((41*271))`.
+**What to Look For:**
+- When RCE is successful, your webhook receives: `GET /YOUR-ID?r=11111`
+- The `r=11111` parameter proves the server executed the math calculation `$((41*271))`
+- This provides definitive proof of code execution for bug bounty reports
 
 ---
 
-## Quick Start
+## Quick Start - Your First Scan
+
+Follow these steps to run your first scan:
+
+### Step 1: Start Screen Session (Recommended)
 
 ```bash
-# Start screen session (recommended)
+# Start a named screen session (keeps scan running if you disconnect)
 screen -S scan-session
+
+# You'll see a new screen - you're now in the screen session
+```
+
+### Step 2: Navigate to Project Directory
+
+```bash
+# Go to React2Shell directory
+cd ~/React2Shell
+
+# Verify you're in the right place
+pwd
+```
+
+### Step 3: Activate Virtual Environment
+
+```bash
+# Activate Python virtual environment
 source venv/bin/activate
 
-# Create target file
+# You should see (venv) in your prompt
+# Example: (venv) root@vps:~/React2Shell#
+```
+
+### Step 4: Verify Environment Variables
+
+```bash
+# Check that PROXY is set (REQUIRED)
+echo $PROXY
+# Should show: http://username:password@p.webshare.io:80
+
+# Check CALLBACK_URL (optional but recommended)
+echo $CALLBACK_URL
+# Should show: https://webhook.site/YOUR-ID (if you set it)
+
+# If PROXY is not set, go back to Step 12 and configure it
+```
+
+### Step 5: Create Target File
+
+```bash
+# Create a file with target domains (one per line)
 echo "target.com" > domains.txt
 
-# Run aggressive scan (default)
-./fast_scan.sh domains.txt program-name
+# Or add multiple targets:
+cat > domains.txt << EOF
+target1.com
+target2.com
+target3.com
+EOF
 
-# Detach from screen: Ctrl+A, then D
-# Reattach later: screen -r scan-session
+# Verify the file was created
+cat domains.txt
 ```
+
+### Step 6: Run Your First Scan
+
+```bash
+# Run the scan (replace 'my-scan' with your preferred name)
+# This will create a folder: my-scan-scan/ with all results
+./scripts/fast_scan.sh domains.txt my-scan
+
+# The scan will:
+# 1. Discover subdomains (subfinder)
+# 2. Detect React/Next.js sites (httpx)
+# 3. Scan for vulnerabilities (React2Shell scanner)
+# 4. Correlate CVEs (NVD database)
+# 5. Generate bug bounty reports
+```
+
+### Step 7: Monitor the Scan
+
+```bash
+# Watch the output - you'll see:
+# - Subdomain discovery progress
+# - React/Next.js detection results
+# - Vulnerability scanning progress
+# - RCE confirmations (if found)
+# - CVE correlation results
+# - Report generation status
+```
+
+### Step 8: Detach from Screen (Keep Scan Running)
+
+```bash
+# Press: Ctrl+A, then D (not Ctrl+D)
+# Hold Ctrl, press A, release, then press D
+# You'll see: [detached from screen-session]
+
+# The scan continues running in the background!
+```
+
+### Step 9: Reattach to Screen (Check Progress)
+
+```bash
+# List all screen sessions
+screen -ls
+
+# Reattach to your scan session
+screen -r scan-session
+
+# You'll see the current scan output
+```
+
+### Step 10: Check Results
+
+```bash
+# After scan completes, check results folder
+ls -la my-scan-scan/
+
+# View vulnerable targets
+cat my-scan-scan/my-scan_results.json | jq '.[] | select(.rce_confirmed == true)'
+
+# View all results
+cat my-scan-scan/my-scan_results.json | jq '.'
+
+# Check reports
+ls -la my-scan-scan/my-scan_reports/
+```
+
+**That's it!** Your first scan is complete. The scanner handles everything automatically.
+
+**Next Steps:**
+- Review results in the `my-scan-scan/` folder
+- Check bug bounty reports in `my-scan-scan/my-scan_reports/`
+- Re-scan with different options (see [Running Scans](#running-scans) section)
 
 ---
 
 ## Running Scans
 
-### Basic Scan Workflow
+### Complete Scan Workflow (Step-by-Step)
 
-1. **Start a screen session** (recommended for long scans):
-   ```bash
-   screen -S scan-session
-   ```
+**Before Starting:**
+- ✅ VPS is set up (Steps 1-12 completed)
+- ✅ PROXY environment variable is set
+- ✅ CALLBACK_URL is set (optional but recommended)
+- ✅ You're in the React2Shell directory
 
-2. **Activate virtual environment**:
-   ```bash
-   source venv/bin/activate
-   ```
+**Step-by-Step Scan Process:**
 
-3. **Create target file**:
-   ```bash
-   echo "target.com" > domains.txt
-   # Or add multiple domains, one per line
-   ```
+#### 1. Start Screen Session
 
-4. **Run the scan**:
-   ```bash
-   # Full aggressive scan (default) - RCE payloads enabled
-   # Note: CALLBACK_URL env var is automatically used if set
-   ./fast_scan.sh domains.txt program-name
-   ```
+```bash
+# Start a named screen session
+screen -S scan-session
 
-5. **Detach from screen** (if running long scan):
-   - Press `Ctrl+A`, then `D` to detach
-   - Reattach later: `screen -r scan-session`
+# You're now in a screen session (scan will continue if you disconnect)
+```
+
+#### 2. Navigate to Project
+
+```bash
+# Go to React2Shell directory
+cd ~/React2Shell
+```
+
+#### 3. Activate Virtual Environment
+
+```bash
+# Activate Python virtual environment
+source venv/bin/activate
+
+# Verify: you should see (venv) in your prompt
+```
+
+#### 4. Verify Environment Variables
+
+```bash
+# Check PROXY (required)
+echo $PROXY
+# Must show: http://username:password@p.webshare.io:80
+
+# Check CALLBACK_URL (optional)
+echo $CALLBACK_URL
+# Should show: https://webhook.site/YOUR-ID (if set)
+```
+
+#### 5. Prepare Target File
+
+```bash
+# Option A: Single target
+echo "target.com" > domains.txt
+
+# Option B: Multiple targets (create file with editor)
+nano domains.txt
+# Add one domain per line:
+# target1.com
+# target2.com
+# target3.com
+# Save: Ctrl+X, then Y, then Enter
+
+# Option C: Multiple targets (one command)
+cat > domains.txt << EOF
+target1.com
+target2.com
+target3.com
+EOF
+
+# Verify file contents
+cat domains.txt
+```
+
+#### 6. Run the Scan
+
+```bash
+# Basic scan command
+./scripts/fast_scan.sh domains.txt program-name
+
+# Example: Scan targets for "google-ai" program
+./scripts/fast_scan.sh domains.txt google-ai
+
+# This creates: google-ai-scan/ folder with all results
+```
+
+**What Happens During Scan:**
+
+1. **Subdomain Discovery** (subfinder)
+   - Discovers subdomains for each target domain
+   - Saves to: `program-name_subs.txt`
+
+2. **Tech Detection** (httpx)
+   - Probes discovered subdomains
+   - Detects React/Next.js sites
+   - Saves to: `program-name_httpx.json`
+
+3. **Vulnerability Scanning** (React2Shell scanner)
+   - Scans React/Next.js endpoints
+   - Tests for CVE-2025-55182
+   - Executes RCE payloads (if enabled)
+   - Saves to: `program-name_results.json`
+
+4. **CVE Correlation** (NVD database)
+   - Correlates findings with known CVEs
+   - Enriches results with CVE details
+   - Saves to: `program-name_cve_enriched.json`
+
+5. **Report Generation**
+   - Generates bug bounty reports
+   - Saves to: `program-name_reports/` folder
+
+#### 7. Monitor Scan Progress
+
+```bash
+# Watch the output in real-time
+# You'll see:
+# - [1/5] Subfinder → Subdomain enumeration
+# - [2/5] httpx → Tech detection
+# - [3/5] Scanner → Vulnerability detection
+# - [4/5] CVE Correlate → CVE mapping
+# - [5/5] Reports → Bug bounty report generation
+
+# If RCE is confirmed, you'll see:
+# ================================================================================
+# [!!! RCE CONFIRMED !!!] https://target.com
+# ================================================================================
+```
+
+#### 8. Detach from Screen (Keep Running)
+
+```bash
+# Press: Ctrl+A, then D
+# (Hold Ctrl, press A, release, then press D)
+# You'll see: [detached from scan-session]
+
+# Scan continues running in background!
+```
+
+#### 9. Reattach to Check Progress
+
+```bash
+# List screen sessions
+screen -ls
+
+# Reattach to scan session
+screen -r scan-session
+
+# View current scan output
+```
+
+#### 10. Check Results After Completion
+
+```bash
+# Navigate to results folder
+cd program-name-scan/
+
+# List all result files
+ls -la
+
+# View vulnerable targets only
+cat program-name_results.json | jq '.[] | select(.rce_confirmed == true)'
+
+# View all results
+cat program-name_results.json | jq '.'
+
+# View CVE-enriched results
+cat program-name_cve_enriched.json | jq '.cve_summary'
+
+# Check bug bounty reports
+ls -la program-name_reports/
+cat program-name_reports/*.md
+```
 
 ### Scan Options
+
+**Default behavior (aggressive mode - all enabled by default):**
+- ✅ **RCE payload testing**: ENABLED (sends actual RCE payloads to confirm vulnerability)
+- ✅ **WAF bypass attempts**: ENABLED (prepends junk data to bypass WAFs)
+- ✅ **Auth bypass testing**: ENABLED (tests authentication bypass on protected endpoints)
+- ✅ **CVE correlation**: ENABLED (correlates findings with NVD database)
+- ✅ **Uses `CALLBACK_URL` env var** if set (for RCE verification via webhook)
+- ✅ **Uses `PROXY` env var** if set (for proxy rotation)
+- ✅ **Uses `NVD_API_KEY` env var** if set (for enhanced CVE lookups)
+
+**All aggressive features are ON by default** - the scanner will actively test for RCE vulnerabilities. Use `--safe-mode` to disable all active testing.
 
 **Safe mode** (indicator-only, no RCE execution):
 ```bash
@@ -260,7 +675,21 @@ echo "target.com" > domains.txt
 ./fast_scan.sh domains.txt program-name --callback "https://webhook.site/YOUR-ID"
 ```
 
+**Disable specific features:**
+```bash
+# Disable RCE payload testing only (keep other aggressive features)
+./fast_scan.sh domains.txt program-name --no-payload-test
+
+# Disable WAF bypass only
+./fast_scan.sh domains.txt program-name --no-waf-bypass
+
+# Disable CVE correlation
+./fast_scan.sh domains.txt program-name --no-correlate
+```
+
 **Re-scanning with cached results** (skip expensive discovery):
+
+**Use `./fast_scan.sh --use-react` or `./fast_scan.sh --use-subs` for re-scans** - these options work with the shell scripts, not the direct scanner.
 
 The scanner saves intermediate results from each scan stage. You can re-scan using these cached files to:
 - **Save time**: Skip expensive subdomain enumeration and tech detection
@@ -378,8 +807,8 @@ export CALLBACK_URL="https://webhook.site/YOUR-ID"
 # Create single-target file
 echo "https://target.com" > single.txt
 
-# Run aggressive scan
-python3 react_scanner_proxy.py -f single.txt --proxy "$PROXY" --callback "$CALLBACK_URL" -o result.json
+# Run aggressive scan on specific targets
+python -m src.scan -f single.txt --proxy "$PROXY" --callback "$CALLBACK_URL" -o result.json
 ```
 
 ### Checking Results
@@ -686,31 +1115,107 @@ Options:
   --ca-cert FILE        Custom CA certificate
   --no-correlate        Disable CVE correlation
 
-Aggressive Mode Options (v2.23.0):
+Aggressive Mode Options (all enabled by default):
   --callback URL        Webhook for RCE verification (or set CALLBACK_URL env var)
-  --safe-mode           Indicator-only (no RCE testing)
-  --no-payload-test     Disable RCE payloads
-  --no-waf-bypass       Disable WAF bypass
+  --safe-mode           Disable ALL active testing (indicator-only scan)
+  --no-payload-test     Disable RCE payload testing only
+  --no-waf-bypass       Disable WAF bypass attempts only
+  --no-correlate        Disable CVE correlation (enabled by default)
 
 Cache Options:
   --use-react [FILE]    Skip discovery, use cached React endpoints
   --use-subs [FILE]     Skip subfinder, use cached subdomains
 ```
 
-### react_scanner_proxy.py
+### Advanced: Direct Modular CLI Usage
 
+**When to use the CLI vs `./fast_scan.sh`:**
+
+| Use Case | Tool | Why |
+|----------|------|-----|
+| **Full attack surface scan** (subdomain discovery → tech detection → scanning) | `./fast_scan.sh` | Handles the complete pipeline |
+| **Re-scan with cached files** | `./fast_scan.sh --use-react` | Use cached React endpoints from previous scan |
+| **You already have target URLs** (no discovery needed) | `python -m src.scan` | Skip subfinder/httpx, scan directly |
+| **Quick single target test** | `python -m src.scan -u URL` | Fast, no setup needed |
+| **Integration into other tools** | `python -m src.scan` | Easy to call from scripts/CI/CD |
+| **Programmatic usage** | Import `ReactScanner` class | Use as a Python library |
+| **Custom workflows** | `python -m src.scan` | Full control over options |
+
+**Key difference:**
+- `./fast_scan.sh` = **Full pipeline** (subfinder → httpx → scanner → CVE correlation → reports)
+- `./fast_scan.sh --use-react` = **Re-scan** (uses cached React endpoints, skips discovery)
+- `python -m src.scan` = **Just the scanner** (scans targets you provide, no discovery, no CVE correlation, no reports)
+
+**When to use `python -m src.scan` (direct scanner):**
+- ✅ You already have a list of React/Next.js URLs to scan (from another tool)
+- ✅ You want to scan specific targets without running discovery
+- ✅ Quick single target testing
+- ✅ Integration into your own scripts/tools/CI/CD
+- ✅ Programmatic usage in Python
+
+**When to use `./fast_scan.sh --use-react` (re-scan with cached files):**
+- ✅ Re-scanning targets from a previous full scan
+- ✅ Using cached React endpoints from `{program}_react.txt`
+- ✅ Want the full pipeline (CVE correlation + reports) but skip discovery
+- ✅ Testing different scan modes on same targets
+
+**Important:** `--use-react` and `--use-subs` are options for `./fast_scan.sh`, NOT for `python -m src.scan`. The direct scanner doesn't have discovery features - it only scans targets you provide.
+
+**Example use cases for direct scanner:**
+```bash
+# You already have targets from another tool
+cat my_targets.txt | python -m src.scan -f /dev/stdin --proxy "$PROXY"
+
+# Quick single target test
+python -m src.scan -u https://target.com --proxy "$PROXY" --callback "$CALLBACK"
+
+# Integration into your own script
+python -m src.scan -f targets.txt -o results.json && python my_custom_processor.py results.json
 ```
-Usage: python3 react_scanner_proxy.py -f TARGETS [OPTIONS]
 
+The scanner has been refactored into a modular architecture. You can use the direct scanner:
+
+```bash
+# Basic usage - scan targets you already have
+python -m src.scan -f TARGETS [OPTIONS]
+
+# Single target
+python -m src.scan -u https://target.com --proxy "$PROXY"
+
+# File-based scan with all options
+python -m src.scan -f targets.txt \
+    --proxy "$PROXY" \
+    --callback "$CALLBACK_URL" \
+    -o results.json \
+    -v \
+    -t 10 \
+    --timeout 20
+
+# Safe mode (indicator-only, no RCE)
+python -m src.scan -f targets.txt --safe-mode
+
+# Generate reports (separate command)
+python -m src.reporting.cli -i results.json -o reports/ --confidence medium
+```
+
+**Full Command Reference:**
+```
 Required:
-  -f, --file FILE       Target URLs file
+  -f, --file FILE       Target URLs file (or use -u for single URL)
 
 Options:
-  --proxy URL           Proxy URL
+  --proxy URL           Proxy URL (or PROXY env var)
   -o, --output FILE      Output JSON file
   -v, --verbose         Verbose output
   -t, --threads N       Threads (default: 5)
   --timeout N           Timeout seconds (default: 20)
+  --delay FLOAT         Base delay between requests (default: 1.0)
+  --no-random-delay     Disable random delay variation
+
+Security:
+  --verify-ssl          Enable SSL certificate verification
+  --ca-cert PATH        Path to custom CA certificate bundle
+  --skip-internal       Skip internal domains (default: enabled)
 
 Aggressive Mode (default ON):
   --callback URL        Webhook for RCE verification (or CALLBACK_URL env)
@@ -718,7 +1223,16 @@ Aggressive Mode (default ON):
   --no-payload-test     Disable RCE payloads only
   --no-waf-bypass       Disable WAF bypass only
   --no-cve-correlation  Disable CVE correlation
+
+CVE Correlation:
+  --nvd-api-key KEY     NVD API key (or NVD_API_KEY env var)
+
+Other:
+  --researcher HANDLE   Bug bounty handle for X-Bug-Bounty-Handle header
+  --log-file PATH       Log all output to file
 ```
+
+**Note:** The shell scripts (`./fast_scan.sh` and `./scan_program.sh`) internally use the new modular CLI (`python -m src.scan`). All functionality has been migrated to the modular architecture.
 
 ---
 
@@ -738,6 +1252,70 @@ Aggressive Mode (default ON):
 - [lachlan2k POCs](https://github.com/lachlan2k/React2Shell-CVE-2025-55182-original-poc)
 
 ---
+
+## Project Structure
+
+The codebase has been refactored into a modular structure for better maintainability:
+
+```
+React2Shell/
+├── src/                          # Source code
+│   ├── __init__.py
+│   ├── scan.py                   # Main scanner CLI entry point
+│   ├── utils/                    # Shared utilities (6 modules)
+│   │   ├── config.py            # Configuration management
+│   │   ├── logger.py             # Tee-style logging
+│   │   ├── validators.py         # Input validation
+│   │   ├── network.py            # Network utilities
+│   │   ├── cache.py              # Response caching
+│   │   └── trackers.py           # Dead host tracking
+│   ├── scanner/                  # Core scanning logic (9 modules)
+│   │   ├── constants.py          # Scanner constants
+│   │   ├── payloads.py           # RCE payload generation
+│   │   ├── os_fingerprint.py     # OS detection
+│   │   ├── proxy_manager.py     # Proxy rotation
+│   │   ├── waf_detector.py       # WAF detection
+│   │   ├── auth_bypass.py        # Auth bypass attempts
+│   │   ├── client.py             # HTTP client
+│   │   ├── detector.py           # Vulnerability detection
+│   │   └── scanner.py            # Main ReactScanner class
+│   ├── cve/                      # CVE correlation (3 modules)
+│   │   ├── database.py           # Local CVE database
+│   │   ├── nvd_client.py         # NVD API client
+│   │   └── correlator.py         # CVE correlator
+│   ├── reporting/                # Report generation (3 modules)
+│   │   ├── generator.py          # Report generation
+│   │   ├── analyzer.py           # Result analysis
+│   │   └── cli.py                # Report CLI
+│   └── discovery/                # Placeholder for future work
+├── tests/                        # Test suite
+│   ├── unit/                     # Unit tests
+│   ├── integration/              # Integration tests
+│   └── fixtures/                 # Test fixtures and mock data
+├── scripts/                       # Shell scripts
+│   ├── fast_scan.sh              # Fast scan wrapper
+│   └── scan_program.sh           # Full scan program
+├── docs/                         # Documentation
+│   └── REFACTORING.md            # Refactoring details
+├── .env.example                  # Environment variables template
+├── requirements.txt              # Python dependencies
+├── requirements-dev.txt          # Development dependencies
+├── pyproject.toml                # Python package configuration
+├── pytest.ini                    # Pytest configuration
+├── LICENSE                       # MIT License
+└── README.md                     # This file
+```
+
+**Key Benefits:**
+- ✅ **Modular Design**: Each component has a single responsibility
+- ✅ **Easy Testing**: Modules can be tested independently (organized in `tests/` directory)
+- ✅ **Better Maintainability**: Changes are isolated to specific modules
+- ✅ **Type Safety**: Full type hints throughout
+- ✅ **Documentation**: Comprehensive docstrings and structure docs
+- ✅ **Package Ready**: `pyproject.toml` for modern Python packaging
+- ✅ **Test Configuration**: `pytest.ini` for standardized testing
+
+See [docs/REFACTORING.md](docs/REFACTORING.md) and [docs/REFACTORING_COMPLETE.md](docs/REFACTORING_COMPLETE.md) for detailed information about the refactoring.
 
 ## License
 

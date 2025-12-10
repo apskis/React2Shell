@@ -20,11 +20,16 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual environments
+# Virtual Environment
 venv/
 env/
 ENV/
 .venv
+
+# Environment variables
+.env
+.env.local
+.env.*.local
 
 # IDE
 .vscode/
@@ -33,21 +38,34 @@ ENV/
 *.swo
 *~
 
-# Project specific
-proxies.txt
-targets.txt
-results.json
-results_*.json
-results_*.csv
-results_*.txt
-reports/
-evidence.json
-*.log
-
 # OS
 .DS_Store
 Thumbs.db
 
-# Assets (temporary image storage)
-assets/
+# Project specific
+*.log
+*.cache
+.cve_cache/
+*-scan/
+*.json.bak
+*.txt.bak
 
+# Sensitive data
+*.pem
+*.key
+*.crt
+secrets/
+credentials/
+
+# Test coverage
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json

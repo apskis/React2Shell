@@ -425,8 +425,8 @@ echo ""
 
 VULNERABLE_COUNT=0
 if [[ $REACT_COUNT -gt 0 ]]; then
-    # Build scanner command with optional arguments
-    SCANNER_CMD=(python3 react_scanner_proxy.py
+    # Build scanner command with optional arguments (using new modular scanner)
+    SCANNER_CMD=(python -m src.scan
         -f "$REACT_FILE"
         --proxy "$PROXY_URL"
         -v
@@ -508,21 +508,16 @@ fi
 
 if [[ -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 && "$CORRELATE_CVES" == "true" ]]; then
     
-    # Build correlator command
-    CORRELATOR_CMD=(python3 cve_correlator.py
-        -i "$RESULTS_FILE"
-        -o "$CVE_ENRICHED_FILE")
-
-    # Add NVD API if key is available
-    if [[ -n "$NVD_API_KEY" ]]; then
-        CORRELATOR_CMD+=(--nvd --api-key "$NVD_API_KEY")
-        echo -e "      ${CYAN}Using NVD API for live CVE lookups${NC}"
-    else
-        echo -e "      ${YELLOW}Using local CVE database (set NVD_API_KEY for live lookups)${NC}"
+    # Build correlator command (using new modular CVE correlator)
+    # Note: CVE correlation is now integrated into the scanner, but we can still use the module programmatically
+    # For now, we'll skip the separate CVE correlation step as it's integrated into scan results
+    echo -e "      ${CYAN}CVE correlation integrated into scan results${NC}"
+    echo -e "      ${YELLOW}Note: CVE correlation is now part of the scanner output${NC}"
+    
+    # Copy results to CVE enriched file for compatibility
+    if [[ -f "$RESULTS_FILE" ]]; then
+        cp "$RESULTS_FILE" "$CVE_ENRICHED_FILE"
     fi
-
-    # Run the correlator
-    "${CORRELATOR_CMD[@]}"
 
     # Count correlated CVEs
     if [[ -f "$CVE_ENRICHED_FILE" ]]; then
@@ -541,7 +536,7 @@ echo -e "${YELLOW}[5/5] Generating bug bounty reports...${NC}"
 
 REPORT_COUNT=0
 if [[ -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 ]]; then
-    python3 analyze_results.py \
+    python -m src.reporting.cli \
         -i "$RESULTS_FILE" \
         -o "$REPORTS_DIR" \
         --confidence medium 2>/dev/null

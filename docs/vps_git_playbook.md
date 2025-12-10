@@ -28,17 +28,3 @@ git pull origin main
 
 ---
 
-## If you get "divergent branches" error:
-
-# Option 1: Use merge strategy (recommended - preserves history)
-git pull origin main --no-rebase
-
-# OR configure merge as default and pull
-git config pull.rebase false
-git pull origin main
-
-# Option 2: Use rebase strategy (cleaner history, but rewrites commits)
-git pull origin main --rebase
-
-# Option 3: Fast-forward only (fails if branches have diverged)
-git pull origin main --ff-only

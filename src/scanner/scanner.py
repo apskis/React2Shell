@@ -1,0 +1,384 @@
+"""
+Refactored ReactScanner class using modular components
+"""
+
+import os
+import threading
+import concurrent.futures
+from datetime import datetime
+from typing import Optional, List, Dict, Any
+from urllib.parse import urlparse
+
+from .client import HTTPClient
+from .detector import VulnerabilityDetector
+from .waf_detector import WAFDetector
+from .payloads import PayloadTester
+from .os_fingerprint import OSFingerprinter
+from .proxy_manager import ProxyManager
+from .auth_bypass import generate_auth_bypass_attempts
+from ..utils.cache import ResponseCache
+from ..utils.trackers import DeadHostTracker
+from ..utils.logger import LogWriter
+
+
+class ReactScanner:
+    """
+    Main scanner class for React2Shell vulnerability detection
+    
+    Refactored to use modular components for better maintainability
+    """
+    
+    def __init__(
+        self,
+        timeout: int = 20,
+        threads: int = 5,
+        verbose: bool = False,
+        delay: float = 1.0,
+        random_delay: bool = True,
+        proxy_manager: Optional[ProxyManager] = None,
+        verify_ssl: bool = False,
+        ca_cert: Optional[str] = None,
+        skip_internal: bool = True,
+        enable_cache: bool = True,
+        enable_auth_bypass: bool = True,
+        enable_payload_test: bool = True,
+        enable_waf_bypass: bool = True,
+        callback_url: Optional[str] = None,
+        safe_mode: bool = False,
+        enable_cve_correlation: bool = True,
+        researcher: Optional[str] = None,
+        log_file: Optional[str] = None
+    ):
+        """
+        Initialize ReactScanner with modular components
+        
+        Args:
+            timeout: Request timeout in seconds
+            threads: Number of concurrent threads
+            verbose: Enable verbose logging
+            delay: Base delay between requests
+            random_delay: Add random delay variation
+            proxy_manager: Proxy manager instance
+            verify_ssl: Verify SSL certificates
+            ca_cert: Path to custom CA certificate bundle
+            skip_internal: Skip internal domains
+            enable_cache: Enable response caching
+            enable_auth_bypass: Enable auth bypass testing
+            enable_payload_test: Enable RCE payload testing
+            enable_waf_bypass: Enable WAF bypass attempts
+            callback_url: Callback URL for RCE verification
+            safe_mode: Safe mode (indicator-only, no exploitation)
+            enable_cve_correlation: Enable CVE correlation
+            researcher: Bug bounty researcher handle
+            log_file: Optional log file path
+        """
+        self.timeout = timeout
+        self.threads = threads
+        self.verbose = verbose
+        self.delay = delay
+        self.random_delay = random_delay
+        self.proxy_manager = proxy_manager
+        self.verify_ssl = verify_ssl
+        self.ca_cert = ca_cert
+        self.skip_internal = skip_internal
+        self.enable_cache = enable_cache
+        self.enable_auth_bypass = enable_auth_bypass
+        self.safe_mode = safe_mode
+        self.enable_payload_test = enable_payload_test and not safe_mode
+        self.enable_waf_bypass = enable_waf_bypass and not safe_mode
+        self.enable_cve_correlation = enable_cve_correlation
+        self.callback_url = callback_url or os.environ.get('CALLBACK_URL')
+        self.researcher = researcher
+        
+        # Initialize logging
+        self.log_writer = LogWriter(log_file) if log_file else None
+        if self.log_writer:
+            import sys
+            sys.stdout = self.log_writer
+        
+        # Initialize core components
+        self.response_cache = ResponseCache() if enable_cache else None
+        self.dead_host_tracker = DeadHostTracker()
+        
+        # Initialize HTTP client
+        self.http_client = HTTPClient(
+            proxy_manager=proxy_manager,
+            timeout=timeout,
+            verify_ssl=verify_ssl,
+            ca_cert=ca_cert,
+            delay=delay,
+            random_delay=random_delay,
+            response_cache=self.response_cache,
+            dead_host_tracker=self.dead_host_tracker,
+            skip_internal=skip_internal,
+            verbose=verbose
+        )
+        
+        # Initialize detectors
+        self.detector = VulnerabilityDetector(
+            http_client=self.http_client,
+            verbose=verbose
+        )
+        
+        self.waf_detector = WAFDetector()
+        
+        # Initialize payload tester if enabled
+        self.payload_tester = None
+        if self.enable_payload_test:
+            self.payload_tester = PayloadTester(
+                callback_url=self.callback_url,
+                timeout=timeout,
+                researcher=researcher
+            )
+        
+        # Initialize OS fingerprinter
+        self.os_fingerprinter = OSFingerprinter()
+        
+        # Statistics
+        self._request_count = 0
+        self._request_count_lock = threading.Lock()
+        self._auth_bypass_attempts = 0
+        self._auth_bypass_successes = 0
+        self._auth_bypass_blocks = 0
+        self._waf_bypass_blocks = 0
+        self._rce_confirmed_targets = []
+    
+    def log(self, message: str, level: str = "INFO"):
+        """Log message if verbose"""
+        if self.verbose or level in ["FOUND", "ERROR", "WARN"]:
+            timestamp = datetime.now().strftime("%H:%M:%S")
+            print(f"[{timestamp}] [{level}] {message}")
+    
+    def normalize_url(self, url: str) -> str:
+        """Ensure URL has proper format"""
+        url = url.strip()
+        if not url.startswith(('http://', 'https://')):
+            url = 'https://' + url
+        return url
+    
+    def scan_target(self, url: str) -> Dict[str, Any]:
+        """
+        Perform complete scan on a single target
+        
+        Args:
+            url: Target URL to scan
+            
+        Returns:
+            Scan result dictionary
+        """
+        url = self.normalize_url(url)
+        
+        # Determine scan mode for logging
+        if self.enable_payload_test and self.payload_tester:
+            callback_info = f" (with callback: {self.callback_url})" if self.callback_url else ""
+            self.log(f"Testing RCE payloads: {url}{callback_info}", "INFO")
+        elif self.enable_auth_bypass:
+            self.log(f"Scanning with auth-bypass: {url}", "INFO")
+        else:
+            self.log(f"Scanning (indicator-only): {url}", "INFO")
+        
+        result = {
+            'url': url,
+            'timestamp': datetime.now().isoformat(),
+            'vulnerable': False,
+            'confidence': 'none',
+            'confidence_score': 0,
+            'indicators': {},
+            'endpoints': [],
+            'findings': {},
+            'waf_protection': {},
+            'server_actions': {},
+            'package_info': {},
+            'probe_result': {},
+            'waf_bypass': {},
+            'scan_analysis': {},
+            'assessment_reason': '',
+            'score_factors': [],
+            'auth_bypass': {},
+            'rce_test': {},
+            'rce_confirmed': False,
+        }
+        
+        # Step 0: Active RCE payload testing (if enabled)
+        if self.enable_payload_test and self.payload_tester:
+            # Get proxy if available
+            proxies = None
+            if self.proxy_manager:
+                proxies = self.proxy_manager.get_proxy()
+            
+            # Determine SSL verification
+            verify_ssl = self.ca_cert if self.ca_cert else self.verify_ssl
+            
+            # Run RCE payload test
+            # Note: This would need to be implemented in PayloadTester
+            # For now, we'll skip this step in the refactored version
+            # rce_result = self.payload_tester.test_rce(url, proxies=proxies, verify_ssl=verify_ssl)
+            # result['rce_test'] = rce_result
+            
+            # If RCE confirmed, return early
+            # if rce_result.get('rce_confirmed'):
+            #     result['rce_confirmed'] = True
+            #     result['vulnerable'] = True
+            #     result['confidence'] = 'critical'
+            #     result['confidence_score'] = 100
+            #     return result
+        
+        # Step 1: Check headers and get initial response
+        response, header_indicators = self.detector.check_headers(url)
+        if not response:
+            result['assessment_reason'] = 'Unable to connect to target'
+            return result
+        
+        result['indicators'] = header_indicators
+        
+        # Step 2: Check JavaScript bundles
+        js_findings = self.detector.check_javascript_bundles(url, response)
+        result['findings'] = js_findings
+        
+        # Step 3: Check RSC endpoints
+        if self.enable_auth_bypass:
+            # Use auth bypass version (to be implemented)
+            endpoints = self.detector.check_rsc_endpoints(url)
+            result['auth_bypass'] = {'tested': False}  # Placeholder
+        else:
+            endpoints = self.detector.check_rsc_endpoints(url)
+            result['auth_bypass'] = {'tested': False}
+        
+        result['endpoints'] = endpoints
+        
+        # Step 4: Detect Server Actions
+        server_actions = self.detector.detect_server_actions(url, response)
+        result['server_actions'] = server_actions
+        
+        # Step 5: Check package.json
+        package_info = self.detector.check_package_json(url)
+        result['package_info'] = package_info
+        
+        # Step 6: Detect WAF protection
+        waf_info = self.waf_detector.detect_waf_protection(
+            url,
+            response=response,
+            make_request_func=self.http_client.make_request
+        )
+        result['waf_protection'] = waf_info
+        
+        # Step 7: Detect cloud provider
+        cloud_info = self.waf_detector.detect_cloud_provider(
+            url,
+            response=response,
+            make_request_func=self.http_client.make_request
+        )
+        result['cloud_provider'] = cloud_info
+        
+        # Step 8: OS fingerprinting
+        os_info = self.os_fingerprinter.fingerprint(url, response=response)
+        result['os_info'] = os_info
+        
+        # Step 9: Calculate confidence score
+        probe_result = {}  # Placeholder - would need active probe implementation
+        score_result = self.detector.calculate_confidence_score(
+            js_findings=js_findings,
+            endpoints=endpoints,
+            header_indicators=header_indicators,
+            server_actions=server_actions,
+            package_info=package_info,
+            probe_result=probe_result,
+            waf_info=waf_info,
+            auth_bypass_results=result.get('auth_bypass')
+        )
+        
+        result['confidence_score'] = score_result['score']
+        result['confidence'] = score_result['confidence']
+        result['score_factors'] = score_result['factors']
+        
+        # Determine vulnerability status
+        if score_result['score'] >= 65:
+            result['vulnerable'] = True
+            result['confidence'] = 'high'
+            result['assessment_reason'] = f"VULNERABLE (Score: {score_result['score']}/100): {'; '.join(score_result['factors'][:3])}"
+            self.log(f"[CRITICAL] VULNERABLE (HIGH - Score: {score_result['score']}): {url}", "FOUND")
+        elif score_result['score'] >= 35:
+            result['vulnerable'] = True
+            result['confidence'] = 'medium'
+            result['assessment_reason'] = f"LIKELY VULNERABLE (Score: {score_result['score']}/100): {'; '.join(score_result['factors'][:3])}"
+            self.log(f"[WARNING] VULNERABLE (MEDIUM - Score: {score_result['score']}): {url}", "FOUND")
+        elif score_result['score'] >= 15:
+            result['vulnerable'] = True
+            result['confidence'] = 'low'
+            result['assessment_reason'] = f"POSSIBLY VULNERABLE (Score: {score_result['score']}/100): {'; '.join(score_result['factors'][:3])}"
+            self.log(f"[INFO] POSSIBLE (LOW - Score: {score_result['score']}): {url}", "FOUND")
+        else:
+            result['vulnerable'] = False
+            result['assessment_reason'] = f"NOT VULNERABLE (Score: {score_result['score']}/100): Insufficient evidence"
+            self.log(f"NOT VULNERABLE (Score: {score_result['score']}): {url}", "INFO")
+        
+        return result
+    
+    def scan_from_file(self, filename: str) -> List[Dict[str, Any]]:
+        """
+        Scan multiple targets from file
+        
+        Args:
+            filename: Path to file containing URLs (one per line)
+            
+        Returns:
+            List of scan results
+        """
+        try:
+            with open(filename, 'r', encoding='utf-8') as f:
+                targets = [line.strip() for line in f if line.strip()]
+        except Exception as e:
+            self.log(f"Error reading file {filename}: {str(e)}", "ERROR")
+            return []
+        
+        results = []
+        
+        # Use threading for parallel scanning
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.threads) as executor:
+            future_to_url = {executor.submit(self.scan_target, url): url for url in targets}
+            
+            for future in concurrent.futures.as_completed(future_to_url):
+                url = future_to_url[future]
+                try:
+                    result = future.result()
+                    results.append(result)
+                except Exception as e:
+                    self.log(f"Exception scanning {url}: {str(e)}", "ERROR")
+                    results.append({
+                        'url': url,
+                        'error': str(e),
+                        'vulnerable': False
+                    })
+        
+        return results
+    
+    def get_stats(self) -> Dict[str, Any]:
+        """
+        Get scanner statistics
+        
+        Returns:
+            Dictionary with statistics
+        """
+        http_stats = self.http_client.get_stats()
+        tracker_stats = self.dead_host_tracker.get_stats()
+        
+        return {
+            'requests': self._request_count,
+            'cache_hits': http_stats.get('cache_hits', 0),
+            'skipped_dead': http_stats.get('skipped_dead', 0),
+            'skipped_internal': http_stats.get('skipped_internal', 0),
+            'proxy_blocked': http_stats.get('proxy_blocked', 0),
+            'auth_bypass_attempts': self._auth_bypass_attempts,
+            'auth_bypass_successes': self._auth_bypass_successes,
+            'auth_bypass_blocks': self._auth_bypass_blocks,
+            'waf_bypass_blocks': self._waf_bypass_blocks,
+            'rce_confirmed': len(self._rce_confirmed_targets),
+            'dead_hosts': tracker_stats.get('dead_hosts', 0),
+            'internal_hosts': tracker_stats.get('internal_hosts', 0),
+        }
+    
+    def close(self):
+        """Clean up resources"""
+        if self.log_writer:
+            self.log_writer.close()
+

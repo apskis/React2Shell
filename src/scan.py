@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""
+React2Shell Scanner CLI Entry Point
+Refactored modular version
+"""
+
+import os
+import sys
+import argparse
+import tempfile
+import json
+from datetime import datetime
+
+# Add parent directory to path for imports
+parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if parent_dir not in sys.path:
+    sys.path.insert(0, parent_dir)
+
+from src.scanner import ReactScanner, ProxyManager
+from src.utils.network import get_public_ip, get_local_ip
+from src.utils.validators import mask_credentials, mask_api_key
+from src.utils.logger import LogWriter
+
+
+VERSION = "v2.27.0"
+
+
+def create_parser():
+    """Create argument parser"""
+    parser = argparse.ArgumentParser(
+        description=f'React2Shell Scanner {VERSION} - Modular Refactored Version',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"""
+Examples:
+  # Single target mode
+  python -m src.scan -u https://target.com --callback "$CALLBACK_URL"
+
+  # Full scan with callback (RECOMMENDED)
+  export CALLBACK_URL="https://webhook.site/YOUR-ID"
+  python -m src.scan -f targets.txt --proxy "$PROXY"
+
+  # Safe mode (indicator-only, no RCE testing)
+  python -m src.scan -f targets.txt --proxy "$PROXY" --safe-mode
+
+  # Disable specific features
+  python -m src.scan -f targets.txt --no-payload-test --no-waf-bypass
+
+Environment Variables:
+  PROXY         - Proxy URL (e.g., http://user:pass@p.webshare.io:80)
+  CALLBACK_URL  - Webhook URL for RCE verification
+  NVD_API_KEY   - NVD API key for CVE correlation
+        """
+    )
+    
+    # Target input (one required)
+    parser.add_argument('-f', '--file',
+                       help='File containing list of targets')
+    parser.add_argument('-u', '--url',
+                       help='Single target URL - alternative to -f')
+    parser.add_argument('-o', '--output',
+                       help='Output file for results')
+    parser.add_argument('--format', choices=['json', 'csv', 'txt'], default='json',
+                       help='Output format (default: json)')
+    parser.add_argument('--researcher', default='apskis',
+                       help='Bug bounty handle for X-Bug-Bounty-Handle header')
+    
+    # Proxy settings
+    parser.add_argument('--proxy',
+                       help='Single proxy URL (e.g., http://user:pass@p.webshare.io:80)')
+    parser.add_argument('--proxy-url',
+                       help='Single rotating proxy endpoint')
+    parser.add_argument('--proxy-file',
+                       help='File containing proxy list (Webshare.io format)')
+    parser.add_argument('--no-health-check', action='store_true',
+                       help='Skip proxy health check')
+    
+    # Performance settings
+    parser.add_argument('-t', '--threads', type=int, default=5,
+                       help='Number of concurrent threads (default: 5)')
+    parser.add_argument('--timeout', type=int, default=20,
+                       help='Request timeout in seconds (default: 20)')
+    
+    # Rate limiting
+    parser.add_argument('--delay', type=float, default=1.0,
+                       help='Base delay between requests (default: 1.0)')
+    parser.add_argument('--no-random-delay', action='store_true',
+                       help='Disable random delay variation')
+    
+    # Security options
+    parser.add_argument('--verify-ssl', action='store_true',
+                       help='Enable SSL certificate verification')
+    parser.add_argument('--ca-cert',
+                       help='Path to custom CA certificate bundle')
+    
+    # Logging options
+    parser.add_argument('--log-file',
+                       help='Log all output to file')
+    parser.add_argument('-v', '--verbose', action='store_true',
+                       help='Verbose output')
+    
+    # Bandwidth optimization
+    parser.add_argument('--skip-internal', action='store_true', default=True,
+                       help='Skip internal domains (enabled by default)')
+    parser.add_argument('--no-skip-internal', action='store_true',
+                       help='Disable skipping internal domains')
+    parser.add_argument('--no-cache', action='store_true',
+                       help='Disable response caching')
+    
+    # CVE correlation
+    parser.add_argument('--no-cve-correlation', action='store_true',
+                       help='Disable CVE correlation (default: enabled)')
+    parser.add_argument('--nvd-api-key',
+                       help='NVD API key for CVE lookups')
+    
+    # Auth bypass
+    parser.add_argument('--no-auth-bypass', action='store_true',
+                       help='Disable auth bypass testing')
+    
+    # Payload testing
+    parser.add_argument('--callback',
+                       help='Callback URL for RCE verification')
+    parser.add_argument('--no-payload-test', action='store_true',
+                       help='Disable active RCE payload testing')
+    parser.add_argument('--no-waf-bypass', action='store_true',
+                       help='Disable WAF bypass attempts')
+    parser.add_argument('--safe-mode', action='store_true',
+                       help='Safe mode: disable ALL active testing')
+    parser.add_argument('--waf-junk-size', type=int, default=128,
+                       help='WAF bypass junk data size in KB (default: 128)')
+    
+    return parser
+
+
+def save_results(results, output_format='json', output_file=None):
+    """Save scan results to file"""
+    if not output_file:
+        return
+    
+    try:
+        if output_format == 'json':
+            with open(output_file, 'w', encoding='utf-8') as f:
+                json.dump(results, f, indent=2, ensure_ascii=False)
+        elif output_format == 'txt':
+            with open(output_file, 'w', encoding='utf-8') as f:
+                for result in results:
+                    f.write(f"URL: {result.get('url', 'N/A')}\n")
+                    f.write(f"Vulnerable: {result.get('vulnerable', False)}\n")
+                    f.write(f"Confidence: {result.get('confidence', 'none')}\n")
+                    f.write(f"Score: {result.get('confidence_score', 0)}\n")
+                    f.write("-" * 60 + "\n")
+        # CSV format can be added later
+        
+        print(f"[+] Results saved to: {output_file}")
+    except Exception as e:
+        print(f"[!] Error saving results: {str(e)}")
+
+
+def main():
+    """Main CLI entry point"""
+    parser = create_parser()
+    args = parser.parse_args()
+    
+    # Validate target input
+    if not args.file and not args.url:
+        parser.error("Either -f/--file or -u/--url is required")
+    if args.file and args.url:
+        parser.error("Cannot use both -f/--file and -u/--url - choose one")
+    
+    # Handle single target mode
+    single_target_mode = False
+    temp_file = None
+    if args.url:
+        single_target_mode = True
+        temp_file = tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False)
+        temp_file.write(args.url.strip() + '\n')
+        temp_file.close()
+        args.file = temp_file.name
+    
+    # Set up logging
+    log_writer = None
+    if args.log_file:
+        log_writer = LogWriter(args.log_file)
+        sys.stdout = log_writer
+        print(f"[+] Logging to file: {args.log_file}")
+    
+    # Print banner
+    print(f"""
+╔═══════════════════════════════════════════════════════════════╗
+║       React2Shell Scanner {VERSION} - Modular Refactored      ║
+║   AGGRESSIVE MODE • RCE Payloads • OS Fingerprint • WAF Bypass║
+╚═══════════════════════════════════════════════════════════════╝
+    """)
+    
+    print("[!] THREAT ALERT: Active exploitation by APT groups")
+    print("[!] Chinese threat actors exploiting since Dec 3, 2025")
+    
+    if single_target_mode:
+        print(f"[SINGLE TARGET MODE] Testing: {args.url}")
+    
+    if args.safe_mode:
+        print("[SAFE MODE] Active testing disabled - indicator-only scan")
+    else:
+        print("[AGGRESSIVE MODE] RCE payload testing ENABLED")
+    
+    if args.researcher:
+        print(f"[+] Researcher: {args.researcher}")
+    
+    # Log IP addresses
+    local_ip = get_local_ip()
+    print(f"[+] Local IP: {local_ip}")
+    
+    # Initialize proxy manager
+    proxy_manager = None
+    if args.proxy:
+        proxy_manager = ProxyManager(
+            proxy_url=args.proxy,
+            check_health=False
+        )
+        print(f"[+] Using rotating proxy: {mask_credentials(args.proxy)}")
+    elif args.proxy_url:
+        proxy_manager = ProxyManager(
+            proxy_url=args.proxy_url,
+            check_health=False
+        )
+        print(f"[+] Using rotating proxy endpoint")
+    elif args.proxy_file:
+        proxy_manager = ProxyManager(
+            proxy_file=args.proxy_file,
+            check_health=not args.no_health_check
+        )
+        if not proxy_manager.proxies and not proxy_manager.rotating_proxy:
+            print("[!] No working proxies available. Exiting.")
+            return
+        if proxy_manager.proxies:
+            print(f"[+] Using {len(proxy_manager.proxies)} proxies for rotation")
+    else:
+        print("[*] No proxy specified, running without proxies")
+    
+    # Get public IP
+    proxies = None
+    if proxy_manager:
+        proxies = {'http': proxy_manager.rotating_proxy, 'https': proxy_manager.rotating_proxy}
+    public_ip = get_public_ip(proxies=proxies)
+    print(f"[+] Public IP (exit node): {public_ip}")
+    
+    # Display NVD API key (masked)
+    nvd_api_key = args.nvd_api_key or os.environ.get('NVD_API_KEY')
+    if nvd_api_key:
+        masked_nvd_key = mask_api_key(nvd_api_key)
+        print(f"[+] Using NVD API key: {masked_nvd_key}")
+    else:
+        print(f"[*] NVD API key: not set (using local CVE database)")
+    
+    # Display callback URL
+    callback_url = args.callback or os.environ.get('CALLBACK_URL')
+    if callback_url:
+        print(f"[+] Using callback URL: {callback_url}")
+    else:
+        print(f"[*] Callback URL: not set (use --callback or CALLBACK_URL env var)")
+    
+    print()
+    
+    # Determine settings
+    skip_internal = not args.no_skip_internal
+    enable_auth_bypass = not args.no_auth_bypass
+    enable_payload_test = not args.no_payload_test and not args.safe_mode
+    enable_waf_bypass = not args.no_waf_bypass and not args.safe_mode
+    enable_cve_correlation = not args.no_cve_correlation
+    
+    # Initialize scanner
+    scanner = ReactScanner(
+        timeout=args.timeout,
+        threads=args.threads,
+        verbose=args.verbose,
+        delay=args.delay,
+        random_delay=not args.no_random_delay,
+        proxy_manager=proxy_manager,
+        verify_ssl=args.verify_ssl,
+        ca_cert=args.ca_cert,
+        skip_internal=skip_internal,
+        enable_cache=not args.no_cache,
+        enable_auth_bypass=enable_auth_bypass,
+        enable_payload_test=enable_payload_test,
+        enable_waf_bypass=enable_waf_bypass,
+        callback_url=callback_url,
+        safe_mode=args.safe_mode,
+        enable_cve_correlation=enable_cve_correlation,
+        researcher=args.researcher,
+        log_file=args.log_file
+    )
+    
+    # Show settings
+    print(f"[+] Bandwidth optimization: {'enabled' if not args.no_cache else 'disabled'}")
+    print(f"[+] Skip internal domains: {'enabled' if skip_internal else 'disabled'}")
+    print(f"[+] Auth bypass testing: {'enabled' if enable_auth_bypass else 'disabled'}")
+    print(f"[+] RCE payload testing: {'enabled' if enable_payload_test else 'disabled'}")
+    print(f"[+] WAF bypass: {'enabled' if enable_waf_bypass else 'disabled'}")
+    print(f"[+] CVE correlation: {'enabled' if enable_cve_correlation else 'disabled'}")
+    
+    if args.ca_cert:
+        if os.path.exists(args.ca_cert):
+            print(f"[+] Using custom CA certificate: {args.ca_cert}")
+        else:
+            print(f"[!] Warning: CA certificate file not found: {args.ca_cert}")
+    
+    # Scan targets
+    start_time = datetime.now()
+    results = scanner.scan_from_file(args.file)
+    end_time = datetime.now()
+    duration = (end_time - start_time).total_seconds()
+    
+    # Print summary
+    vulnerable = [r for r in results if r.get('vulnerable')]
+    high_confidence = [r for r in vulnerable if r.get('confidence') == 'high']
+    rce_confirmed = [r for r in results if r.get('rce_confirmed')]
+    
+    print("\n" + "=" * 60)
+    print("SCAN SUMMARY")
+    print("=" * 60)
+    print(f"Total Targets Scanned: {len(results)}")
+    stats = scanner.get_stats()
+    print(f"Total Requests Made: {stats.get('requests', 0)}")
+    print(f"Scan Duration: {duration:.1f} seconds")
+    if results:
+        print(f"Average: {duration/len(results):.2f}s per target")
+    
+    if rce_confirmed:
+        print(f"\n[!!! RCE CONFIRMED !!!] {len(rce_confirmed)} target(s)")
+        for r in rce_confirmed:
+            print(f"  - {r.get('url')}")
+    
+    print(f"\nVulnerable Targets: {len(vulnerable)}")
+    print(f"  High Confidence: {len(high_confidence)}")
+    
+    # Save results
+    if args.output:
+        save_results(results, args.format, args.output)
+    
+    # Cleanup
+    if temp_file:
+        try:
+            os.unlink(temp_file.name)
+        except Exception:
+            pass
+    
+    scanner.close()
+    if log_writer:
+        log_writer.close()
+
+
+if __name__ == '__main__':
+    main()
+

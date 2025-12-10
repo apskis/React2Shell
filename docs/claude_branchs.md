@@ -24,3 +24,4 @@ git branch -r | Where-Object { $_ -match 'origin/claude/' } | ForEach-Object {
 
 # 4. Clean up stale refs
 git fetch --prune
+

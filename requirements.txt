@@ -1,3 +1,9 @@
+# React2Shell Production Dependencies
+# Note: This file is kept for convenience and compatibility.
+# The source of truth for dependencies is pyproject.toml
+# For package installation, use: pip install -e .
+# For quick dependency install only: pip install -r requirements.txt
+
 requests>=2.31.0
 urllib3>=2.0.0
 
