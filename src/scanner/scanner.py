@@ -232,25 +232,35 @@ class ReactScanner:
             # Determine SSL verification
             verify_ssl = self.ca_cert if self.ca_cert else self.verify_ssl
 
-            # Pre-fingerprint OS to select appropriate payload
+            # Pre-fingerprint OS and detect WAF to select appropriate payload/bypasses
             os_type = 'linux'  # Default
+            waf_type = None  # Detected WAF type for vendor-specific bypasses
             try:
-                # Quick header check for OS fingerprinting
+                # Quick header check for OS fingerprinting and WAF detection
                 quick_response = self.http_client.make_request(url, method='HEAD')
                 if quick_response:
+                    # OS fingerprinting
                     os_info = self.os_fingerprinter.fingerprint(url, response=quick_response)
                     os_type = os_info.get('os', 'linux')
                     result['os_info'] = os_info
-            except Exception:
-                pass  # Use default linux on error
 
-            # Run RCE payload test with detected OS type
+                    # Quick WAF detection for vendor-specific bypasses
+                    quick_waf = self.waf_detector.detect_waf_protection(url, response=quick_response)
+                    if quick_waf.get('protected') and quick_waf.get('waf_type'):
+                        waf_type = quick_waf.get('waf_type')
+                        self.log(f"[WAF] Detected: {waf_type}", "INFO")
+            except Exception:
+                pass  # Use defaults on error
+
+            # Run RCE payload test with detected OS type and WAF type
             rce_result = self.payload_tester.test_rce(
                 url,
                 proxies=proxies,
                 verify_ssl=verify_ssl,
                 os_type=os_type,
-                enable_waf_bypass=self.enable_waf_bypass
+                enable_waf_bypass=self.enable_waf_bypass,
+                waf_type=waf_type,
+                log_func=self.log
             )
             result['rce_test'] = rce_result
 

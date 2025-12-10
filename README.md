@@ -992,14 +992,52 @@ When a vulnerability is detected, the scanner automatically captures the proxy I
 
 ### WAF Bypass
 
-If initial payload is blocked (403), scanner automatically tries WAF bypass:
+The scanner includes intelligent WAF bypass capabilities with both generic and **vendor-specific** techniques.
+
+**Automatic WAF Detection:**
+When scanning, the scanner automatically detects the WAF vendor via response headers and applies appropriate bypass techniques:
 
 ```
-[Original payload] → 403 Blocked
-[128KB junk + payload] → Success (WAF inspection buffer exceeded)
+[WAF] Detected: Cloudflare
+[WAF] Blocked (403), trying junk data bypass
+[WAF] Trying Cloudflare-specific bypasses
+[WAF] Bypass successful: cloudflare_unicode
 ```
 
-The junk data consists of random alphanumeric characters prepended to the payload body.
+**Supported WAF Vendors with Specific Bypasses:**
+
+| WAF Vendor | Detection | Bypass Techniques |
+|------------|-----------|-------------------|
+| **Cloudflare** | cf-ray, cf-cache-status headers | Unicode encoding, trusted proxy headers, chunked transfer, case mixing |
+| **AWS WAF** | x-amz-cf-id, CloudFront headers | Double URL encoding, JSON syntax exploitation, charset confusion |
+| **Akamai** | x-akamai-transformed header | Browser spoofing, cookie manipulation, realistic headers |
+| **Imperva/Incapsula** | x-iinfo, visitor-id headers | Mixed encoding (hex+URL), Unicode, header injection |
+| **ModSecurity** | mod_security in Server header | SQL comment tricks, null byte injection, tab substitution |
+| **F5 BIG-IP** | bigip, f5 in Server header | HTTP parameter pollution, path normalization, encoding |
+| **FortiWeb** | fortiweb, fortinet in headers | Mixed encoding, header manipulation |
+| **Barracuda** | barracuda in Server header | Case randomization, null byte prefix |
+| **Sucuri** | x-sucuri-id header | Unicode, double encoding, header spoofing |
+| **Google Cloud Armor** | x-cloud-trace-context header | Unicode encoding, internal IP spoofing |
+| **Fastly** | x-fastly-request-id header | Unicode, header manipulation |
+| **Citrix NetScaler** | ns-cache header | Unicode encoding, header spoofing |
+
+**Bypass Flow:**
+1. **Initial payload** → If blocked (403/406/429):
+2. **Generic junk data bypass** (128KB random data prepended) → If still blocked:
+3. **Vendor-specific bypasses** (up to 5 techniques based on detected WAF)
+
+**Bypass Techniques Include:**
+- **Encoding bypasses**: Unicode (%uXXXX), double URL encoding, mixed hex/URL
+- **Header manipulation**: X-Forwarded-For, X-Real-IP, X-Originating-IP spoofing
+- **Content-Type variations**: Changing content types to bypass inspection
+- **Case manipulation**: Random case to evade pattern matching
+- **Comment injection**: SQL-style comments (/**/) to break patterns
+- **Browser spoofing**: Realistic User-Agent and browser headers
+
+**Research Sources:**
+- [Awesome-WAF](https://github.com/0xInfection/Awesome-WAF) - WAF detection and bypass techniques
+- [Team82/Claroty Research](https://www.picussecurity.com/resource/blog/waf-bypass-using-json-based-sql-injection-attacks) - JSON-based WAF bypasses
+- [Hacken WAF Bypass Cheat Sheet](https://hacken.io/discover/how-to-bypass-waf-hackenproof-cheat-sheet/)
 
 ### Callback Verification
 
@@ -1389,12 +1427,13 @@ React2Shell/
 │   │   ├── network.py            # Network utilities
 │   │   ├── cache.py              # Response caching
 │   │   └── trackers.py           # Dead host tracking
-│   ├── scanner/                  # Core scanning logic (9 modules)
+│   ├── scanner/                  # Core scanning logic (10 modules)
 │   │   ├── constants.py          # Scanner constants
 │   │   ├── payloads.py           # RCE payload generation
 │   │   ├── os_fingerprint.py     # OS detection
 │   │   ├── proxy_manager.py     # Proxy rotation
 │   │   ├── waf_detector.py       # WAF detection
+│   │   ├── waf_bypasses.py       # Vendor-specific WAF bypasses
 │   │   ├── auth_bypass.py        # Auth bypass attempts
 │   │   ├── client.py             # HTTP client
 │   │   ├── detector.py           # Vulnerability detection
