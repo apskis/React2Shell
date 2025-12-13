@@ -49,6 +49,8 @@ Thumbs.db
 *-scan/
 *.json.bak
 *.txt.bak
+logs/
+domains.txt
 
 # Sensitive data
 *.pem
