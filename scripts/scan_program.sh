@@ -258,20 +258,51 @@ check_tool() {
 
 # Check for ProjectDiscovery httpx (Go tool, not Python package)
 check_httpx() {
-    if ! command -v httpx &> /dev/null; then
-        echo -e "${RED}Error: httpx (ProjectDiscovery) not found. Install with:${NC}"
-        echo "  go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
-        exit 1
+    # First, try to find Go httpx in common Go bin locations
+    GO_BIN_PATH=""
+    if command -v go &> /dev/null; then
+        GOPATH_BIN="$(go env GOPATH 2>/dev/null)/bin/httpx"
+        if [[ -f "$GOPATH_BIN" ]]; then
+            GO_BIN_PATH="$GOPATH_BIN"
+        fi
     fi
-    # Verify it's the Go tool, not Python's httpx
-    # ProjectDiscovery httpx supports -version flag, Python's doesn't
-    if ! httpx -version &> /dev/null; then
-        echo -e "${RED}Error: httpx found but appears to be Python package, not ProjectDiscovery tool${NC}"
-        echo -e "${YELLOW}Python httpx is installed, but we need the Go-based ProjectDiscovery httpx${NC}"
+    
+    # Check if httpx command exists and is the Go tool
+    HTTPX_CMD=""
+    if command -v httpx &> /dev/null; then
+        HTTPX_CMD="$(command -v httpx)"
+        # Verify it's the Go tool by checking if -version works
+        if "$HTTPX_CMD" -version &> /dev/null; then
+            # It's the Go tool, use it
+            return 0
+        fi
+    fi
+    
+    # If we found Go httpx in GOPATH, use that
+    if [[ -n "$GO_BIN_PATH" && -f "$GO_BIN_PATH" ]]; then
+        if "$GO_BIN_PATH" -version &> /dev/null; then
+            # Export the path so it's used later
+            export HTTPX_BIN="$GO_BIN_PATH"
+            return 0
+        fi
+    fi
+    
+    # Neither found or wrong version
+    echo -e "${RED}Error: httpx (ProjectDiscovery) not found or Python version is taking precedence${NC}"
+    if [[ -n "$HTTPX_CMD" ]]; then
+        echo -e "${YELLOW}Found httpx at: $HTTPX_CMD (appears to be Python package)${NC}"
+    fi
+    if [[ -n "$GO_BIN_PATH" && -f "$GO_BIN_PATH" ]]; then
+        echo -e "${YELLOW}Go httpx found at: $GO_BIN_PATH but not in PATH${NC}"
+        echo -e "${YELLOW}Solution: Add Go bin to PATH before venv: export PATH=\$(go env GOPATH)/bin:\$PATH${NC}"
+    else
         echo -e "${YELLOW}Install with: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest${NC}"
-        echo -e "${YELLOW}Make sure Go's bin directory is in your PATH${NC}"
-        exit 1
     fi
+    echo -e "${YELLOW}Note: Python venv's httpx is taking precedence. Consider:${NC}"
+    echo -e "${YELLOW}  1. Deactivate venv when running scans, OR${NC}"
+    echo -e "${YELLOW}  2. Uninstall Python httpx: pip uninstall httpx, OR${NC}"
+    echo -e "${YELLOW}  3. Use full path: \$(go env GOPATH)/bin/httpx${NC}"
+    exit 1
 }
 
 # Only check for subfinder if not using cached results
@@ -422,7 +453,9 @@ elif [[ "$SUBDOMAIN_COUNT" == "0" ]]; then
     echo -e "      ${YELLOW}⚠ Skipped (no subdomains)${NC}"
 elif [[ "$SUBDOMAIN_COUNT" != "N/A" && $SUBDOMAIN_COUNT -gt 0 ]]; then
     # Run httpx with tech detection and JSON output
-    cat "$SUBS_FILE" | httpx -proxy "$PROXY_URL" -silent -threads "$THREADS" \
+    # Use HTTPX_BIN if set (Go tool path), otherwise use httpx from PATH
+    HTTPX_CMD="${HTTPX_BIN:-httpx}"
+    cat "$SUBS_FILE" | "$HTTPX_CMD" -proxy "$PROXY_URL" -silent -threads "$THREADS" \
         -tech-detect -json -o "$HTTPX_JSON" 2>/dev/null
 
     # Filter for React/Next.js sites and RSC frameworks using jq

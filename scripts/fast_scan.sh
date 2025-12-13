@@ -328,14 +328,26 @@ check_deps() {
 
     # Only check for httpx/jq if not using cached React endpoints
     if [[ -z "$USE_CACHED_REACT" ]]; then
-        if ! command -v httpx &> /dev/null; then
-            echo -e "${RED}[!] httpx (ProjectDiscovery) not found${NC}"
+        # Try to find Go httpx explicitly
+        GO_HTTPX=""
+        if command -v go &> /dev/null; then
+            GO_HTTPX="$(go env GOPATH 2>/dev/null)/bin/httpx"
+        fi
+        
+        if [[ -n "$GO_HTTPX" && -f "$GO_HTTPX" ]] && "$GO_HTTPX" -version &> /dev/null; then
+            # Go httpx found and works
+            :
+        elif command -v httpx &> /dev/null && httpx -version &> /dev/null; then
+            # httpx in PATH is the Go tool
+            :
+        else
+            echo -e "${RED}[!] httpx (ProjectDiscovery) not found or Python version is taking precedence${NC}"
             echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
-            missing=1
-        elif ! httpx -version &> /dev/null; then
-            echo -e "${RED}[!] httpx found but appears to be Python package, not ProjectDiscovery tool${NC}"
-            echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
-            echo "    Make sure Go's bin directory is in your PATH"
+            if [[ -n "$GO_HTTPX" && -f "$GO_HTTPX" ]]; then
+                echo "    Go httpx found at: $GO_HTTPX but not in PATH"
+                echo "    Add to PATH: export PATH=\$(go env GOPATH)/bin:\$PATH"
+            fi
+            echo "    Note: Python venv's httpx may be taking precedence"
             missing=1
         fi
 
