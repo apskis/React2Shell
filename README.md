@@ -11,11 +11,12 @@ Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes
 1. [Quick Start](#quick-start)
 2. [Prerequisites](#prerequisites)
 3. [Installation](#installation)
-4. [Running Scans](#running-scans)
-5. [Re-Scanning with Cached Data](#re-scanning-with-cached-data)
-6. [Results & Reports](#results--reports)
-7. [Command Reference](#command-reference)
-8. [Troubleshooting](#troubleshooting)
+4. [Automatic Domain Updates](#automatic-domain-updates)
+5. [Running Scans](#running-scans)
+6. [Re-Scanning with Cached Data](#re-scanning-with-cached-data)
+7. [Results & Reports](#results--reports)
+8. [Command Reference](#command-reference)
+9. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -163,6 +164,54 @@ EOF
 | `screen -r name` | Reattach to session |
 | `screen -ls` | List sessions |
 | `Ctrl+A, D` | Detach (scan keeps running) |
+
+---
+
+## Automatic Domain Updates
+
+Keep your `domains.txt` updated with the latest bug bounty targets from [bounty-targets-data](https://github.com/arkadiyt/bounty-targets-data).
+
+### Manual Update
+
+```bash
+./scripts/update_domains.sh
+```
+
+### Setup Cron Job (Recommended)
+
+Run daily at 3:00 AM to keep domains fresh:
+
+```bash
+# Open crontab editor
+crontab -e
+
+# Add this line (update path if needed)
+0 3 * * * /root/React2Shell/scripts/update_domains.sh
+```
+
+**Alternative schedules:**
+
+| Schedule | Cron Expression |
+|----------|-----------------|
+| Daily at 3 AM | `0 3 * * *` |
+| Every 12 hours | `0 */12 * * *` |
+| Every 6 hours | `0 */6 * * *` |
+| Weekly (Sunday 3 AM) | `0 3 * * 0` |
+
+### Verify Cron Job
+
+```bash
+# List your cron jobs
+crontab -l
+
+# Check update logs
+cat ~/React2Shell/logs/domain_update.log
+```
+
+**What the script does:**
+- Downloads latest domains from GitHub (35,000+ bug bounty targets)
+- Saves to `domains.txt` in the React2Shell root folder
+- Logs activity to `logs/domain_update.log`
 
 ---
 
