@@ -6,6 +6,7 @@ Refactored modular version
 
 import os
 import sys
+import re
 import argparse
 import tempfile
 import json
@@ -429,6 +430,45 @@ def main():
     print(f"    ├─ High Confidence:    {len(unique_high)}")
     print(f"    ├─ Medium Confidence:  {len(unique_medium)}")
     print(f"    └─ Low Confidence:     {len(low_confidence)}")
+
+    # OS Fingerprinting Stats
+    os_counts = stats.get('os_counts', {})
+    if any(os_counts.values()):
+        print(f"\n🖥️ OS FINGERPRINTING")
+        print("─" * 50)
+        for os_name, count in os_counts.items():
+            if count > 0:
+                print(f"  {os_name.capitalize():18} {count}")
+
+    # React Versions & CVEs
+    react_versions = stats.get('react_versions', {})
+    if react_versions:
+        # CVE mapping for vulnerable versions
+        version_cve_map = {
+            '19.0.0': 'CVE-2025-55182',
+            '19.1.0': 'CVE-2025-55182',
+            '19.1.1': 'CVE-2025-55182',
+            '19.2.0': 'CVE-2025-55182',
+        }
+        print(f"\n⚛️ REACT VERSIONS DETECTED")
+        print("─" * 50)
+        for version, count in sorted(react_versions.items()):
+            # Extract version number from pattern like '"react":"19.0.0"'
+            ver_match = re.search(r'19\.\d+\.\d+', version)
+            ver_num = ver_match.group(0) if ver_match else version
+            cve = version_cve_map.get(ver_num, '')
+            if cve:
+                print(f"  {ver_num:12} x{count:3}  ⚠️ {cve}")
+            else:
+                print(f"  {ver_num:12} x{count:3}")
+
+    # Frameworks Detected
+    frameworks = stats.get('frameworks_detected', {})
+    if frameworks:
+        print(f"\n📦 FRAMEWORKS DETECTED")
+        print("─" * 50)
+        for framework, count in sorted(frameworks.items()):
+            print(f"  {framework:25} x{count}")
 
     # Auth Bypass Stats
     auth_attempts = stats.get('auth_bypass_attempts', 0)

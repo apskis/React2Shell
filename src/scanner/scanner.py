@@ -142,6 +142,10 @@ class ReactScanner:
         self._auth_bypass_blocks = 0
         self._waf_bypass_blocks = 0
         self._rce_confirmed_targets = []
+        # Fingerprint tracking
+        self._os_counts = {'linux': 0, 'windows': 0, 'unknown': 0}
+        self._react_versions_found = {}  # version -> count
+        self._frameworks_detected = {}  # framework -> count
     
     def log(self, message: str, level: str = "INFO"):
         """Log message if verbose"""
@@ -331,7 +335,24 @@ class ReactScanner:
         # Step 8: OS fingerprinting
         os_info = self.os_fingerprinter.fingerprint(url, response=response)
         result['os_info'] = os_info
-        
+
+        # Track OS and version stats
+        with self._request_count_lock:
+            os_type = os_info.get('os', 'unknown')
+            if os_type in self._os_counts:
+                self._os_counts[os_type] += 1
+            else:
+                self._os_counts['unknown'] += 1
+
+            # Track React versions found
+            if js_findings.get('react_version'):
+                version = js_findings['react_version']
+                self._react_versions_found[version] = self._react_versions_found.get(version, 0) + 1
+
+            # Track frameworks detected
+            for framework in js_findings.get('rsc_frameworks', []):
+                self._frameworks_detected[framework] = self._frameworks_detected.get(framework, 0) + 1
+
         # Step 9: Calculate confidence score
         probe_result = {}  # Placeholder - would need active probe implementation
         score_result = self.detector.calculate_confidence_score(
@@ -514,13 +535,13 @@ class ReactScanner:
     def get_stats(self) -> Dict[str, Any]:
         """
         Get scanner statistics
-        
+
         Returns:
             Dictionary with statistics
         """
         http_stats = self.http_client.get_stats()
         tracker_stats = self.dead_host_tracker.get_stats()
-        
+
         return {
             'requests': self._request_count,
             'cache_hits': http_stats.get('cache_hits', 0),
@@ -534,6 +555,10 @@ class ReactScanner:
             'rce_confirmed': len(self._rce_confirmed_targets),
             'dead_hosts': tracker_stats.get('dead_hosts', 0),
             'internal_hosts': tracker_stats.get('internal_hosts', 0),
+            # Fingerprint stats
+            'os_counts': dict(self._os_counts),
+            'react_versions': dict(self._react_versions_found),
+            'frameworks_detected': dict(self._frameworks_detected),
         }
     
     def close(self):
