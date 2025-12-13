@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "react2shell-scanner"
-version = "2.28.0"
+version = "2.28.1"
 description = "Comprehensive scanner for CVE-2025-55182 (React Server Components RCE)"
 readme = "README.md"
 requires-python = ">=3.8"

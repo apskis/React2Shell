@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.27.1 - Bug fixes and code quality improvements
+# Version: v2.28.1 - Improved RCE test error handling and timeout
 #
 
 set -e
@@ -410,7 +410,6 @@ else
     echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
 fi
 
-echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
 echo ""
 
 # Check dependencies silently
@@ -468,7 +467,6 @@ fi
 # v2.22 - Add aggressive mode options
 if [[ -n "$CALLBACK_URL" ]]; then
     SCAN_CMD+=(--callback "$CALLBACK_URL")
-    echo -e "[*] Callback URL: ${CYAN}$CALLBACK_URL${NC}"
 fi
 
 if [[ "$SAFE_MODE" == "true" ]]; then

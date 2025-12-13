@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.26.0 - Enhanced Fingerprinting & Statistics
+# Version: v2.28.1 - Improved RCE test error handling and timeout
 #
 
 set -e
@@ -490,6 +490,7 @@ echo -e "    ${CYAN}$MASKED_PROXY${NC}"
 echo ""
 
 VULNERABLE_COUNT=0
+RCE_CONFIRMED_COUNT=0
 if [[ $REACT_COUNT -gt 0 ]]; then
     # Build scanner command with optional arguments (using new modular scanner)
     SCANNER_CMD=(python -m src.scan
@@ -541,6 +542,7 @@ if [[ $REACT_COUNT -gt 0 ]]; then
     # Count vulnerable sites
     if [[ -f "$RESULTS_FILE" ]]; then
         VULNERABLE_COUNT=$(jq '[.[] | select(.vulnerable == true)] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
+        RCE_CONFIRMED_COUNT=$(jq '[.[] | select(.rce_confirmed == true)] | length' "$RESULTS_FILE" 2>/dev/null || echo "0")
     fi
 else
     echo -e "      ${YELLOW}⚠ Skipped (no React/Next.js targets)${NC}"
@@ -623,6 +625,44 @@ echo -e "  • Total subdomains:    ${YELLOW}$SUBDOMAIN_COUNT${NC}"
 echo -e "  • React/Next.js sites: ${YELLOW}$REACT_COUNT${NC}"
 if [[ $VULNERABLE_COUNT -gt 0 ]]; then
     echo -e "  • ${RED}Vulnerable sites:    $VULNERABLE_COUNT${NC}"
+    if [[ $RCE_CONFIRMED_COUNT -gt 0 ]]; then
+        echo -e "      - ${RED}RCE Confirmed:     $RCE_CONFIRMED_COUNT${NC}"
+    fi
+    if [[ $VULNERABLE_COUNT -gt $RCE_CONFIRMED_COUNT ]]; then
+        INDICATOR_COUNT=$((VULNERABLE_COUNT - RCE_CONFIRMED_COUNT))
+        echo -e "      - ${YELLOW}Indicators only:   $INDICATOR_COUNT${NC}"
+    fi
+    
+    # List vulnerable sites with vulnerability details
+    if [[ -f "$RESULTS_FILE" ]] && command -v jq &> /dev/null; then
+        echo ""
+        echo -e "  ${CYAN}Vulnerable Sites:${NC}"
+        # RCE confirmed sites first
+        if [[ $RCE_CONFIRMED_COUNT -gt 0 ]]; then
+            echo -e "    ${RED}RCE Confirmed:${NC}"
+            jq -r '.[] | select(.rce_confirmed == true) | 
+                "      - " + .url + 
+                " (CVE-2025-55182 - RCE confirmed)"' "$RESULTS_FILE" 2>/dev/null | head -10
+        fi
+        # Indicator-based vulnerable sites with details
+        if [[ $VULNERABLE_COUNT -gt $RCE_CONFIRMED_COUNT ]]; then
+            echo -e "    ${YELLOW}Indicators Found:${NC}"
+            jq -r '.[] | select(.vulnerable == true and (.rce_confirmed != true)) | 
+                .url as $url |
+                (.confidence // "unknown") as $conf |
+                (.findings.react_version // .package_info.react_version // "") as $react_ver |
+                (.assessment_reason // "") as $reason |
+                (.score_factors // [] | join("; ") | .[0:80]) as $factors |
+                (if $react_ver != "" then "React " + $react_ver + " - CVE-2025-55182 indicators"
+                 elif $factors != "" then $factors
+                 elif $reason != "" then ($reason | split(":")[1:] | join(":") | ltrimstr(" ") | .[0:80])
+                 else "Vulnerable indicators detected" end) as $vuln |
+                "      - " + $url + "\n        → " + $vuln + " (" + $conf + " confidence)"' "$RESULTS_FILE" 2>/dev/null | head -20
+        fi
+        if [[ $VULNERABLE_COUNT -gt 10 ]]; then
+            echo -e "    ${YELLOW}... and $((VULNERABLE_COUNT - 10)) more (see results JSON for full list)${NC}"
+        fi
+    fi
 else
     echo -e "  • Vulnerable sites:    ${GREEN}0${NC}"
 fi

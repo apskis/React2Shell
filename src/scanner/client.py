@@ -179,6 +179,8 @@ class HTTPClient:
                     response = requests.get(url, **kwargs)
                 elif method.upper() == 'POST':
                     response = requests.post(url, **kwargs)
+                elif method.upper() == 'HEAD':
+                    response = requests.head(url, **kwargs)
                 else:
                     raise ValueError(f"Unsupported method: {method}")
                 

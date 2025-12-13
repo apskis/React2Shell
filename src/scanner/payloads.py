@@ -10,7 +10,7 @@ import random
 import threading
 import requests
 import urllib3
-from typing import Optional, Dict, Any, List, Union
+from typing import Optional, Dict, Any, List, Union, Tuple
 from urllib.parse import urlparse, urljoin
 
 from .waf_bypasses import WAFBypassGenerator
@@ -42,7 +42,7 @@ class PayloadTester:
         self,
         callback_url: Optional[str] = None,
         waf_junk_size: Optional[int] = None,
-        timeout: int = 15,
+        timeout: int = 30,
         researcher: Optional[str] = None
     ):
         """
@@ -51,7 +51,7 @@ class PayloadTester:
         Args:
             callback_url: Webhook URL for RCE verification (or CALLBACK_URL env var)
             waf_junk_size: Size of junk data for WAF bypass (default: 128KB)
-            timeout: Request timeout in seconds
+            timeout: Request timeout in seconds (default: 30 for RCE tests)
             researcher: Bug bounty handle for X-Bug-Bounty-Handle header
         """
         # Check environment variable first, then argument
@@ -256,7 +256,7 @@ class PayloadTester:
 
                 try:
                     # First attempt without WAF bypass
-                    response = self._send_payload(
+                    response, error_msg = self._send_payload(
                         test_url,
                         payload_data,
                         proxies=proxies,
@@ -264,6 +264,10 @@ class PayloadTester:
                     )
 
                     attempt['status_code'] = response.status_code if response else None
+                    if error_msg:
+                        attempt['error'] = error_msg
+                        if log_func:
+                            log_func(f"[RCE] {endpoint}: {error_msg}", "DEBUG")
 
                     if response and self._check_rce_success(response):
                         result['rce_confirmed'] = True
@@ -296,7 +300,7 @@ class PayloadTester:
                         # Add junk data to payload
                         waf_payload = self._add_waf_bypass(payload_data)
 
-                        response = self._send_payload(
+                        response, error_msg = self._send_payload(
                             test_url,
                             waf_payload,
                             proxies=proxies,
@@ -304,6 +308,10 @@ class PayloadTester:
                         )
 
                         attempt_waf['status_code'] = response.status_code if response else None
+                        if error_msg:
+                            attempt_waf['error'] = error_msg
+                            if log_func:
+                                log_func(f"[RCE] {endpoint} (WAF bypass): {error_msg}", "DEBUG")
 
                         if response and self._check_rce_success(response):
                             result['rce_confirmed'] = True
@@ -341,7 +349,7 @@ class PayloadTester:
                                 attempt_vendor['waf_bypass_used'] = True
                                 attempt_vendor['bypass_technique'] = technique_name
 
-                                response = self._send_payload(
+                                response, error_msg = self._send_payload(
                                     test_url,
                                     bypass_payload,
                                     proxies=proxies,
@@ -349,6 +357,8 @@ class PayloadTester:
                                 )
 
                                 attempt_vendor['status_code'] = response.status_code if response else None
+                                if error_msg:
+                                    attempt_vendor['error'] = error_msg
 
                                 if response and self._check_rce_success(response):
                                     result['rce_confirmed'] = True
@@ -401,7 +411,7 @@ class PayloadTester:
         payload_data: Dict[str, Any],
         proxies: Optional[Dict[str, str]] = None,
         verify_ssl: Union[bool, str] = False
-    ) -> Optional[requests.Response]:
+    ) -> Tuple[Optional[requests.Response], Optional[str]]:
         """
         Send payload to target URL.
 
@@ -412,7 +422,7 @@ class PayloadTester:
             verify_ssl: SSL verification setting
 
         Returns:
-            Response object or None on failure
+            Tuple of (Response object or None on failure, error message or None)
         """
         try:
             response = requests.post(
@@ -424,9 +434,17 @@ class PayloadTester:
                 timeout=self.timeout,
                 allow_redirects=False
             )
-            return response
-        except requests.exceptions.RequestException:
-            return None
+            return response, None
+        except requests.exceptions.Timeout as e:
+            return None, f"Timeout after {self.timeout}s"
+        except requests.exceptions.ConnectionError as e:
+            return None, f"Connection error: {str(e)[:100]}"
+        except requests.exceptions.SSLError as e:
+            return None, f"SSL error: {str(e)[:100]}"
+        except requests.exceptions.RequestException as e:
+            return None, f"Request error: {type(e).__name__}: {str(e)[:100]}"
+        except Exception as e:
+            return None, f"Unexpected error: {type(e).__name__}: {str(e)[:100]}"
 
     def _check_rce_success(self, response: requests.Response) -> bool:
         """
