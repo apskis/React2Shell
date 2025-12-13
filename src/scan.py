@@ -588,9 +588,9 @@ def generate_os_host_files(results: list, output_dir: str) -> dict:
     other_hosts = []
 
     for r in results:
-        os_info = r.get('os_info', {})
-        os_type = os_info.get('type', 'unknown')
-        os_version = os_info.get('version', 'Unknown')
+        os_info = r.get('os_info') or {}
+        os_type = os_info.get('type') or 'unknown'
+        os_version = os_info.get('version') or 'Unknown'
 
         host_entry = {
             'url': r.get('url', 'N/A'),
