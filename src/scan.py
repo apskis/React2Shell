@@ -220,10 +220,12 @@ def main():
     
     # Print banner
     print(f"""
-╔═══════════════════════════════════════════════════════════════╗
-║       React2Shell Scanner {VERSION} - Modular Refactored      ║
-║   AGGRESSIVE MODE • RCE Payloads • OS Fingerprint • WAF Bypass║
-╚═══════════════════════════════════════════════════════════════╝
+╔══════════════════════════════════════════════════════════════════════╗
+║                    React2Shell Scanner {VERSION}                       ║
+║                      CVE-2025-55182 Detector                         ║
+╠══════════════════════════════════════════════════════════════════════╣
+║  🎯 RCE Payloads  │  🔍 OS Fingerprint  │  🛡️ WAF Bypass  │  🔓 Auth  ║
+╚══════════════════════════════════════════════════════════════════════╝
     """)
     
     print("[!] THREAT ALERT: Active exploitation by APT groups")
@@ -366,32 +368,93 @@ def main():
     # Print summary
     vulnerable = [r for r in results if r.get('vulnerable')]
     high_confidence = [r for r in vulnerable if r.get('confidence') == 'high']
+    medium_confidence = [r for r in vulnerable if r.get('confidence') == 'medium']
+    low_confidence = [r for r in vulnerable if r.get('confidence') == 'low']
     rce_confirmed = [r for r in results if r.get('rce_confirmed')]
+    errors = [r for r in results if r.get('error')]
 
     # Deduplicate by hostname
     unique_vulnerable, duplicate_count = deduplicate_by_hostname(results)
     unique_high = [r for r in unique_vulnerable if r.get('confidence') == 'high']
+    unique_medium = [r for r in unique_vulnerable if r.get('confidence') == 'medium']
 
-    print("\n" + "=" * 60)
-    print("SCAN SUMMARY")
-    print("=" * 60)
-    print(f"Total Targets Scanned: {len(results)}")
     stats = scanner.get_stats()
-    print(f"Total Requests Made: {stats.get('requests', 0)}")
-    print(f"Scan Duration: {duration:.1f} seconds")
-    if results:
-        print(f"Average: {duration/len(results):.2f}s per target")
 
+    print("\n" + "═" * 70)
+    print("                         SCAN SUMMARY")
+    print("═" * 70)
+
+    # RCE Confirmed Section (most critical)
     if rce_confirmed:
-        print(f"\n[!!! RCE CONFIRMED !!!] {len(rce_confirmed)} target(s)")
+        print(f"\n🚨 [RCE CONFIRMED] {len(rce_confirmed)} target(s) - CRITICAL!")
+        print("─" * 50)
         for r in rce_confirmed:
-            print(f"  - {r.get('url')}")
+            endpoint = r.get('rce_test', {}).get('successful_endpoint', 'N/A')
+            payload = r.get('rce_test', {}).get('payload_used', 'N/A')
+            print(f"  💀 {r.get('url')}")
+            print(f"     └─ Endpoint: {endpoint} | Payload: {payload}")
+        print()
 
-    print(f"\nVulnerable Targets: {len(vulnerable)}")
-    print(f"  Unique Hosts: {len(unique_vulnerable)}")
+    # Scan Statistics
+    print("📊 SCAN STATISTICS")
+    print("─" * 50)
+    print(f"  Total Targets Scanned:   {len(results)}")
+    print(f"  Scan Duration:           {duration:.1f} seconds")
+    if results:
+        print(f"  Average per Target:      {duration/len(results):.2f}s")
+    print(f"  Total HTTP Requests:     {stats.get('requests', 0)}")
+
+    # Cache efficiency
+    cache_hits = stats.get('cache_hits', 0)
+    total_requests = stats.get('requests', 0)
+    if total_requests > 0:
+        cache_rate = (cache_hits / total_requests) * 100
+        print(f"  Cache Hit Rate:          {cache_rate:.1f}% ({cache_hits} hits)")
+
+    # Skipped stats
+    skipped_dead = stats.get('skipped_dead', 0)
+    skipped_internal = stats.get('skipped_internal', 0)
+    proxy_blocked = stats.get('proxy_blocked', 0)
+    if skipped_dead or skipped_internal or proxy_blocked:
+        print(f"  Skipped (dead/internal): {skipped_dead + skipped_internal}")
+        if proxy_blocked:
+            print(f"  Proxy Blocked:           {proxy_blocked}")
+
+    # Vulnerability Summary
+    print(f"\n🎯 VULNERABILITY SUMMARY")
+    print("─" * 50)
+    print(f"  Vulnerable Targets:      {len(vulnerable)} ({len(unique_vulnerable)} unique hosts)")
     if duplicate_count > 0:
-        print(f"  Duplicates (same host): {duplicate_count}")
-    print(f"  High Confidence: {len(unique_high)}")
+        print(f"  Duplicates (same host):  {duplicate_count}")
+    print(f"    ├─ High Confidence:    {len(unique_high)}")
+    print(f"    ├─ Medium Confidence:  {len(unique_medium)}")
+    print(f"    └─ Low Confidence:     {len(low_confidence)}")
+
+    # Auth Bypass Stats
+    auth_attempts = stats.get('auth_bypass_attempts', 0)
+    auth_successes = stats.get('auth_bypass_successes', 0)
+    auth_blocks = stats.get('auth_bypass_blocks', 0)
+    if auth_attempts > 0:
+        print(f"\n🔓 AUTH BYPASS TESTING")
+        print("─" * 50)
+        print(f"  Total Attempts:          {auth_attempts}")
+        print(f"  Successful Bypasses:     {auth_successes}")
+        print(f"  Blocked (401/403):       {auth_blocks}")
+
+    # WAF Bypass Stats
+    waf_blocks = stats.get('waf_bypass_blocks', 0)
+    if waf_blocks > 0:
+        print(f"\n🛡️ WAF ENCOUNTERS")
+        print("─" * 50)
+        print(f"  WAF Blocks:              {waf_blocks}")
+
+    # Errors
+    if errors:
+        print(f"\n⚠️ ERRORS")
+        print("─" * 50)
+        print(f"  Failed/Timeout:          {len(errors)}")
+
+    print("\n" + "═" * 70)
     
     # Save results
     if args.output:
