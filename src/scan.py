@@ -486,6 +486,33 @@ def generate_scan_report_markdown(
             sum(len(t['cves']) for t in nvd_results.get('framework_cves', []))
         )
         if total_cves > 0:
+            # Build technology -> hosts mapping
+            os_hosts = {}  # os_version -> [urls]
+            react_hosts = {}  # react_version -> [urls]
+            framework_hosts = {}  # framework -> [urls]
+
+            for r in results:
+                url = r.get('url', 'N/A')
+                os_info = r.get('os_info') or {}
+                os_version = os_info.get('version') or os_info.get('type')
+                if os_version:
+                    if os_version not in os_hosts:
+                        os_hosts[os_version] = []
+                    os_hosts[os_version].append(url)
+
+                findings = r.get('findings') or {}
+                react_ver = findings.get('react_version')
+                if react_ver:
+                    if react_ver not in react_hosts:
+                        react_hosts[react_ver] = []
+                    react_hosts[react_ver].append(url)
+
+                framework = findings.get('framework')
+                if framework:
+                    if framework not in framework_hosts:
+                        framework_hosts[framework] = []
+                    framework_hosts[framework].append(url)
+
             report_lines.append(f"## 🔒 NVD CVE Correlation")
             report_lines.append(f"")
             report_lines.append(f"**Total CVEs Found:** {total_cves}")
@@ -496,7 +523,11 @@ def generate_scan_report_markdown(
                 report_lines.append(f"### OS/Server CVEs")
                 report_lines.append(f"")
                 for entry in nvd_results['os_cves']:
-                    report_lines.append(f"#### {entry['technology']}")
+                    tech = entry['technology']
+                    affected = os_hosts.get(tech, [])
+                    report_lines.append(f"#### {tech}")
+                    report_lines.append(f"")
+                    report_lines.append(f"**Affected Hosts ({len(affected)}):** {', '.join(affected[:5])}" + (" ..." if len(affected) > 5 else ""))
                     report_lines.append(f"")
                     report_lines.append(f"| CVE ID | Severity | CVSS | Description |")
                     report_lines.append(f"|--------|----------|------|-------------|")
@@ -512,7 +543,15 @@ def generate_scan_report_markdown(
                 report_lines.append(f"### React/Next.js CVEs")
                 report_lines.append(f"")
                 for entry in nvd_results['react_cves']:
-                    report_lines.append(f"#### {entry['technology']}")
+                    tech = entry['technology']
+                    # Match by version number
+                    affected = []
+                    for ver, hosts in react_hosts.items():
+                        if tech.replace('React ', '') in ver:
+                            affected.extend(hosts)
+                    report_lines.append(f"#### {tech}")
+                    report_lines.append(f"")
+                    report_lines.append(f"**Affected Hosts ({len(affected)}):** {', '.join(affected[:5])}" + (" ..." if len(affected) > 5 else ""))
                     report_lines.append(f"")
                     report_lines.append(f"| CVE ID | Severity | CVSS | Description |")
                     report_lines.append(f"|--------|----------|------|-------------|")
@@ -528,7 +567,11 @@ def generate_scan_report_markdown(
                 report_lines.append(f"### Framework CVEs")
                 report_lines.append(f"")
                 for entry in nvd_results['framework_cves']:
-                    report_lines.append(f"#### {entry['technology']}")
+                    tech = entry['technology']
+                    affected = framework_hosts.get(tech, [])
+                    report_lines.append(f"#### {tech}")
+                    report_lines.append(f"")
+                    report_lines.append(f"**Affected Hosts ({len(affected)}):** {', '.join(affected[:5])}" + (" ..." if len(affected) > 5 else ""))
                     report_lines.append(f"")
                     report_lines.append(f"| CVE ID | Severity | CVSS | Description |")
                     report_lines.append(f"|--------|----------|------|-------------|")
