@@ -493,11 +493,13 @@ VULNERABLE_COUNT=0
 RCE_CONFIRMED_COUNT=0
 if [[ $REACT_COUNT -gt 0 ]]; then
     # Build scanner command with optional arguments (using new modular scanner)
+    # REPORTS_DIR already defined above with proper rescan prefix/timestamp
     SCANNER_CMD=(python -m src.scan
         -f "$REACT_FILE"
         --proxy "$PROXY_URL"
         -v
         -o "$RESULTS_FILE"
+        --report-dir "$REPORTS_DIR"
         -t 10
         --timeout 20
         --delay 1.0)
