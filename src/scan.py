@@ -433,12 +433,18 @@ def main():
 
     # OS Fingerprinting Stats
     os_counts = stats.get('os_counts', {})
+    os_versions = stats.get('os_versions', {})
     if any(os_counts.values()):
         print(f"\n🖥️ OS FINGERPRINTING")
         print("─" * 50)
+        print("  By Type:")
         for os_name, count in os_counts.items():
             if count > 0:
-                print(f"  {os_name.capitalize():18} {count}")
+                print(f"    {os_name.capitalize():16} {count}")
+        if os_versions:
+            print("  By Version:")
+            for version, count in sorted(os_versions.items(), key=lambda x: -x[1]):
+                print(f"    {version:24} x{count}")
 
     # React Versions & CVEs
     react_versions = stats.get('react_versions', {})

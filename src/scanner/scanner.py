@@ -144,6 +144,7 @@ class ReactScanner:
         self._rce_confirmed_targets = []
         # Fingerprint tracking
         self._os_counts = {'linux': 0, 'windows': 0, 'unknown': 0}
+        self._os_versions = {}  # os_version -> count (e.g., "Windows Server 2019" -> 2)
         self._react_versions_found = {}  # version -> count
         self._frameworks_detected = {}  # framework -> count
     
@@ -343,6 +344,11 @@ class ReactScanner:
                 self._os_counts[os_type] += 1
             else:
                 self._os_counts['unknown'] += 1
+
+            # Track OS version if detected
+            os_version = os_info.get('version')
+            if os_version:
+                self._os_versions[os_version] = self._os_versions.get(os_version, 0) + 1
 
             # Track React versions found
             if js_findings.get('react_version'):
@@ -557,6 +563,7 @@ class ReactScanner:
             'internal_hosts': tracker_stats.get('internal_hosts', 0),
             # Fingerprint stats
             'os_counts': dict(self._os_counts),
+            'os_versions': dict(self._os_versions),
             'react_versions': dict(self._react_versions_found),
             'frameworks_detected': dict(self._frameworks_detected),
         }
