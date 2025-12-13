@@ -28,20 +28,29 @@ Already have React2Shell installed? Here's the fastest path to scanning:
 # 1. Start screen session (keeps scan running if SSH disconnects)
 screen -S scan
 
-# 2. Navigate and activate
-cd ~/React2Shell && source venv/bin/activate
+# 2. Navigate to project
+cd ~/React2Shell
 
-# 3. Verify proxy is set
+# 3. Setup venv (first time only)
+python3 -m venv venv
+
+# 4. Activate virtual environment
+source venv/bin/activate
+
+# 5. Install dependencies (first time only)
+pip install -r requirements.txt
+
+# 6. Verify proxy is set
 echo $PROXY  # Must show your proxy URL
 
-# 4. Create target file
+# 7. Create target file (or use auto-updated domains.txt)
 echo "target.com" > domains.txt
 
-# 5. Run scan
+# 8. Run scan
 ./scripts/fast_scan.sh domains.txt my-program
 
-# 6. Detach from screen: Ctrl+A, then D
-# 7. Reattach later: screen -r scan
+# 9. Detach from screen: Ctrl+A, then D
+# 10. Reattach later: screen -r scan
 ```
 
 ---
