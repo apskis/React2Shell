@@ -92,6 +92,7 @@ SAFE_MODE=false
 NO_PAYLOAD_TEST=false
 NO_WAF_BYPASS=false
 USE_CACHED_REACT=""
+QUIET_MODE=false
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -178,6 +179,10 @@ while [[ $# -gt 0 ]]; do
             NO_WAF_BYPASS=true
             shift
             ;;
+        --quiet|--no-banner)
+            QUIET_MODE=true
+            shift
+            ;;
         -h|--help)
             usage
             ;;
@@ -251,6 +256,24 @@ check_tool() {
     fi
 }
 
+# Check for ProjectDiscovery httpx (Go tool, not Python package)
+check_httpx() {
+    if ! command -v httpx &> /dev/null; then
+        echo -e "${RED}Error: httpx (ProjectDiscovery) not found. Install with:${NC}"
+        echo "  go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+        exit 1
+    fi
+    # Verify it's the Go tool, not Python's httpx
+    # ProjectDiscovery httpx supports -version flag, Python's doesn't
+    if ! httpx -version &> /dev/null; then
+        echo -e "${RED}Error: httpx found but appears to be Python package, not ProjectDiscovery tool${NC}"
+        echo -e "${YELLOW}Python httpx is installed, but we need the Go-based ProjectDiscovery httpx${NC}"
+        echo -e "${YELLOW}Install with: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest${NC}"
+        echo -e "${YELLOW}Make sure Go's bin directory is in your PATH${NC}"
+        exit 1
+    fi
+}
+
 # Only check for subfinder if not using cached results
 if [[ -z "$USE_CACHED_SUBS" && -z "$USE_CACHED_REACT" ]]; then
     check_tool "subfinder" "go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest"
@@ -258,7 +281,7 @@ fi
 
 # Only check for httpx if not using cached React endpoints
 if [[ -z "$USE_CACHED_REACT" ]]; then
-    check_tool "httpx" "go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+    check_httpx
     check_tool "jq" "sudo apt install jq -y"
 fi
 
@@ -297,47 +320,57 @@ if [[ -n "$NVD_API_KEY_ENV" ]]; then
     fi
 fi
 
-echo -e "${CYAN}"
-echo "╔═══════════════════════════════════════════════════════════════╗"
-echo "║     Attack Surface Scanner v2.26.0 - Enhanced Fingerprinting    ║"
-echo "╚═══════════════════════════════════════════════════════════════╝"
-echo -e "${NC}"
-echo ""
+# Only show banner and config if not in quiet mode
+if [[ "$QUIET_MODE" != "true" ]]; then
+    echo -e "${CYAN}"
+    echo "╔═══════════════════════════════════════════════════════════════╗"
+    echo "║     Attack Surface Scanner v2.26.0 - Enhanced Fingerprinting    ║"
+    echo "╚═══════════════════════════════════════════════════════════════╝"
+    echo -e "${NC}"
+    echo ""
 
-# Show mode and input source
-if [[ -n "$USE_CACHED_REACT" ]]; then
-    echo -e "[*] Mode: ${GREEN}RESCAN (using cached React endpoints)${NC}"
-    echo -e "[*] React file: ${YELLOW}$USE_CACHED_REACT${NC}"
-    echo -e "[*] Output files will be timestamped to preserve history"
-    DOMAIN_COUNT="N/A"
-elif [[ -n "$USE_CACHED_SUBS" ]]; then
-    echo -e "[*] Mode: ${GREEN}RESCAN (using cached subdomains)${NC}"
-    echo -e "[*] Subs file: ${YELLOW}$USE_CACHED_SUBS${NC}"
-    echo -e "[*] Output files will be timestamped to preserve history"
-    DOMAIN_COUNT="N/A"
-else
-    echo -e "[*] Mode: ${CYAN}FULL SCAN${NC}"
-    echo -e "[*] Domains file: ${YELLOW}$ROOT_DOMAINS${NC}"
-    # Count input domains
-    DOMAIN_COUNT=$(grep -cv '^#\|^$' "$ROOT_DOMAINS" 2>/dev/null || echo "0")
-    echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
-fi
+    # Show mode and input source
+    if [[ -n "$USE_CACHED_REACT" ]]; then
+        echo -e "[*] Mode: ${GREEN}RESCAN (using cached React endpoints)${NC}"
+        echo -e "[*] React file: ${YELLOW}$USE_CACHED_REACT${NC}"
+        echo -e "[*] Output files will be timestamped to preserve history"
+        DOMAIN_COUNT="N/A"
+    elif [[ -n "$USE_CACHED_SUBS" ]]; then
+        echo -e "[*] Mode: ${GREEN}RESCAN (using cached subdomains)${NC}"
+        echo -e "[*] Subs file: ${YELLOW}$USE_CACHED_SUBS${NC}"
+        echo -e "[*] Output files will be timestamped to preserve history"
+        DOMAIN_COUNT="N/A"
+    else
+        echo -e "[*] Mode: ${CYAN}FULL SCAN${NC}"
+        echo -e "[*] Domains file: ${YELLOW}$ROOT_DOMAINS${NC}"
+        # Count input domains
+        DOMAIN_COUNT=$(grep -cv '^#\|^$' "$ROOT_DOMAINS" 2>/dev/null || echo "0")
+        echo -e "[*] Input domains: ${YELLOW}$DOMAIN_COUNT${NC}"
+    fi
 
-echo -e "[*] Program name: ${YELLOW}$PROGRAM_NAME${NC}"
-echo -e "[*] Output folder: ${YELLOW}$OUTPUT_DIR/${NC}"
-echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
-if [[ -n "$NVD_API_KEY_ENV" ]]; then
-    echo -e "[*] NVD API key: ${YELLOW}$MASKED_NVD_KEY${NC}"
+    echo -e "[*] Program name: ${YELLOW}$PROGRAM_NAME${NC}"
+    echo -e "[*] Output folder: ${YELLOW}$OUTPUT_DIR/${NC}"
+    echo -e "[*] Proxy: ${YELLOW}$MASKED_PROXY${NC}"
+    if [[ -n "$NVD_API_KEY_ENV" ]]; then
+        echo -e "[*] NVD API key: ${YELLOW}$MASKED_NVD_KEY${NC}"
+    else
+        echo -e "[*] NVD API key: ${YELLOW}not set (using local CVE database)${NC}"
+    fi
+    if [[ -n "$CALLBACK_URL_ENV" ]]; then
+        echo -e "[*] Callback URL: ${YELLOW}$CALLBACK_URL_ENV${NC}"
+    else
+        echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
+    fi
+    echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
+    echo ""
 else
-    echo -e "[*] NVD API key: ${YELLOW}not set (using local CVE database)${NC}"
+    # In quiet mode, still need to set DOMAIN_COUNT for later use
+    if [[ -z "$USE_CACHED_REACT" && -z "$USE_CACHED_SUBS" ]]; then
+        DOMAIN_COUNT=$(grep -cv '^#\|^$' "$ROOT_DOMAINS" 2>/dev/null || echo "0")
+    else
+        DOMAIN_COUNT="N/A"
+    fi
 fi
-if [[ -n "$CALLBACK_URL_ENV" ]]; then
-    echo -e "[*] Callback URL: ${YELLOW}$CALLBACK_URL_ENV${NC}"
-else
-    echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
-fi
-echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
-echo ""
 
 # Step 1: Subdomain enumeration (with proxy)
 echo -e "${YELLOW}[1/5] Finding subdomains with Subfinder...${NC}"

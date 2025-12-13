@@ -329,8 +329,13 @@ check_deps() {
     # Only check for httpx/jq if not using cached React endpoints
     if [[ -z "$USE_CACHED_REACT" ]]; then
         if ! command -v httpx &> /dev/null; then
-            echo -e "${RED}[!] httpx not found${NC}"
+            echo -e "${RED}[!] httpx (ProjectDiscovery) not found${NC}"
             echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+            missing=1
+        elif ! httpx -version &> /dev/null; then
+            echo -e "${RED}[!] httpx found but appears to be Python package, not ProjectDiscovery tool${NC}"
+            echo "    Install: go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest"
+            echo "    Make sure Go's bin directory is in your PATH"
             missing=1
         fi
 
@@ -411,7 +416,8 @@ SCAN_CMD=("$SCRIPT_DIR/scan_program.sh"
     -p "$PROXY_URL"
     -t "$THREADS"
     -o "$OUTPUT_DIR"
-    --depth "$DEPTH")
+    --depth "$DEPTH"
+    --quiet)
 
 # Add domains file OR cached file option
 if [[ -n "$USE_CACHED_REACT" ]]; then
