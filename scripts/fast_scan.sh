@@ -24,7 +24,7 @@ NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 print_banner() {
     echo -e "${CYAN}"
     echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║        Fast React2Shell Scanner v2.27.1 - Modular Refactored   ║"
+    echo "║        Fast React2Shell Scanner v2.29.0 - Modular Refactored   ║"
     echo "║   RCE Payloads • OS Fingerprint • WAF Bypass • Callbacks      ║"
     echo "╚═══════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"

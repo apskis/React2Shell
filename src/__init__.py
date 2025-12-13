@@ -2,5 +2,5 @@
 React2Shell Scanner - Modular Security Scanner for CVE-2025-55182
 """
 
-__version__ = "2.28.0"
+__version__ = "2.29.0"
 
