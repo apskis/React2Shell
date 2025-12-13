@@ -24,6 +24,7 @@ from src.utils.network import get_public_ip, get_local_ip
 from src.utils.validators import mask_credentials, mask_api_key
 from src.utils.logger import LogWriter
 from src.cve.correlator import CVECorrelator
+from src.reporting.ai_enhancer import AIReportEnhancer
 
 
 VERSION = "v2.29.0"
@@ -260,6 +261,14 @@ Environment Variables:
     # Report generation
     parser.add_argument('--report-dir',
                        help='Directory to save markdown reports (scan_report.md, linux_hosts.md, etc.)')
+
+    # AI Analysis
+    parser.add_argument('--ai-analysis', action='store_true', default=True,
+                       help='Enable AI-powered post-scan analysis (default: enabled if ANTHROPIC_API_KEY set)')
+    parser.add_argument('--no-ai-analysis', action='store_true',
+                       help='Disable AI-powered analysis')
+    parser.add_argument('--anthropic-api-key',
+                       help='Anthropic API key for AI analysis (or set ANTHROPIC_API_KEY env var)')
 
     return parser
 
@@ -1093,6 +1102,50 @@ def main():
             print(f"[+] {os_type.capitalize()} hosts: {filepath}")
 
         print(f"[+] All reports saved to: {args.report_dir}/")
+
+    # AI-Powered Post-Scan Analysis
+    enable_ai_analysis = args.ai_analysis and not args.no_ai_analysis
+    anthropic_key = args.anthropic_api_key or os.environ.get('ANTHROPIC_API_KEY')
+
+    if enable_ai_analysis and anthropic_key and args.report_dir:
+        print(f"\n[+] Generating AI-powered analysis...")
+        ai_enhancer = AIReportEnhancer(api_key=anthropic_key)
+
+        if ai_enhancer.is_available:
+            # Build summary stats for the AI
+            summary_stats = {
+                'total_targets': len(results),
+                'vulnerable_count': len(vulnerable),
+                'rce_confirmed_count': len(rce_confirmed),
+                'indicator_count': len(vulnerable) - len(rce_confirmed),
+                'high_confidence_count': len(high_confidence),
+                'medium_confidence_count': len(medium_confidence),
+                'low_confidence_count': len(low_confidence),
+                'cve_count': len(stats.get('react_versions', {})),
+                'os_counts': stats.get('os_counts', {}),
+                'frameworks_detected': stats.get('frameworks_detected', {}),
+            }
+
+            # Generate AI analysis
+            analysis = ai_enhancer.generate_post_scan_analysis(results, summary_stats)
+
+            if analysis:
+                analysis_path = os.path.join(args.report_dir, 'ai_analysis.md')
+                with open(analysis_path, 'w', encoding='utf-8') as f:
+                    f.write(f"# AI-Powered Post-Scan Analysis\n\n")
+                    f.write(f"**Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+                    f.write(f"**Model:** Claude (Anthropic)\n\n")
+                    f.write(f"---\n\n")
+                    f.write(analysis)
+                print(f"[+] AI analysis: {analysis_path}")
+            else:
+                print(f"[!] AI analysis generation returned empty result")
+        else:
+            print(f"[!] AI analysis unavailable (check anthropic package: pip install anthropic)")
+    elif enable_ai_analysis and not anthropic_key:
+        print(f"[*] AI analysis skipped (set ANTHROPIC_API_KEY or use --anthropic-api-key)")
+    elif enable_ai_analysis and not args.report_dir:
+        print(f"[*] AI analysis skipped (requires --report-dir to save output)")
 
     # Cleanup
     if temp_file:
