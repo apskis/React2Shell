@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.28.1 - Improved RCE test error handling and timeout
+# Version: v2.29.0 - AI-powered post-scan analysis with testing recommendations
 #
 
 set -e
@@ -762,6 +762,48 @@ if [[ -f "$CVE_ENRICHED_FILE" ]]; then
 fi
 echo -e "  • Reports:     ${YELLOW}$REPORTS_DIR/${NC}"
 echo ""
+
+# Step 6: AI-Powered Post-Scan Analysis (if API key available and vulnerable sites found)
+if [[ -n "$ANTHROPIC_API_KEY_ENV" && -f "$RESULTS_FILE" && $VULNERABLE_COUNT -gt 0 ]]; then
+    echo -e "${YELLOW}[6/6] Generating AI-powered post-scan analysis...${NC}"
+    
+    ANALYSIS_FILE="${OUTPUT_DIR}/${PROGRAM_NAME}_${RESCAN_PREFIX}ai_analysis${TIMESTAMP}.md"
+    
+    # Prepare summary stats for AI
+    SUMMARY_STATS=$(jq -n \
+        --argjson total "$(jq 'length' "$RESULTS_FILE" 2>/dev/null || echo 0)" \
+        --argjson vulnerable "$VULNERABLE_COUNT" \
+        --argjson rce_confirmed "$RCE_CONFIRMED_COUNT" \
+        --argjson indicator "$((VULNERABLE_COUNT - RCE_CONFIRMED_COUNT))" \
+        --argjson cve_count "$CVE_COUNT" \
+        '{
+            total_targets: $total,
+            vulnerable_count: $vulnerable,
+            rce_confirmed_count: $rce_confirmed,
+            indicator_count: $indicator,
+            cve_count: $cve_count
+        }' 2>/dev/null)
+    
+    # Generate AI analysis using Python module
+    python3 -m src.reporting.post_scan_analysis \
+        --input "$RESULTS_FILE" \
+        --output "$ANALYSIS_FILE" \
+        --summary-stats "$SUMMARY_STATS" 2>/dev/null
+    
+    if [[ $? -eq 0 && -f "$ANALYSIS_FILE" ]]; then
+        echo -e "      ${GREEN}✓ Analysis saved to: $ANALYSIS_FILE${NC}"
+    else
+        echo -e "      ${YELLOW}⚠ Analysis generation failed or unavailable${NC}"
+    fi
+    
+    if [[ -f "$ANALYSIS_FILE" ]]; then
+        echo -e "      ${CYAN}📄 View analysis: cat $ANALYSIS_FILE${NC}"
+    fi
+    echo ""
+elif [[ $VULNERABLE_COUNT -gt 0 && -z "$ANTHROPIC_API_KEY_ENV" ]]; then
+    echo -e "${CYAN}[TIP] Set ANTHROPIC_API_KEY for AI-powered post-scan analysis and testing recommendations${NC}"
+    echo ""
+fi
 
 # Exit with appropriate code
 if [[ $VULNERABLE_COUNT -gt 0 ]]; then

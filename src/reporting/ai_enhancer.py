@@ -293,6 +293,189 @@ Focus on:
 
 Format in Markdown with code blocks for commands."""
 
+    def generate_post_scan_analysis(
+        self,
+        scan_results: list[Dict],
+        summary_stats: Optional[Dict] = None
+    ) -> Optional[str]:
+        """
+        Generate comprehensive post-scan analysis with testing recommendations.
+        
+        Provides:
+        - Explanation of findings
+        - Manual testing suggestions
+        - Deeper testing recommendations for specific endpoints
+        - CVE-specific testing guidance with free tools
+        
+        Args:
+            scan_results: List of scan result dictionaries
+            summary_stats: Optional summary statistics dict
+            
+        Returns:
+            Analysis markdown or None if AI unavailable
+        """
+        if not self.is_available:
+            return None
+        
+        prompt = self._build_post_scan_analysis_prompt(scan_results, summary_stats)
+        
+        try:
+            message = self._client.messages.create(
+                model=self.model,
+                max_tokens=8192,  # Larger for comprehensive analysis
+                messages=[
+                    {"role": "user", "content": prompt}
+                ]
+            )
+            
+            if message.content and len(message.content) > 0:
+                return message.content[0].text
+                
+            return None
+            
+        except Exception as e:
+            print(f"[WARN] Post-scan analysis generation failed: {str(e)[:100]}")
+            return None
+    
+    def _build_post_scan_analysis_prompt(
+        self,
+        scan_results: list[Dict],
+        summary_stats: Optional[Dict] = None
+    ) -> str:
+        """Build prompt for comprehensive post-scan analysis."""
+        
+        # Filter to vulnerable sites
+        vulnerable_sites = [r for r in scan_results if r.get('vulnerable', False)]
+        rce_confirmed = [r for r in vulnerable_sites if r.get('rce_confirmed', False)]
+        indicator_only = [r for r in vulnerable_sites if not r.get('rce_confirmed', False)]
+        
+        # Extract key information
+        sites_summary = []
+        for site in vulnerable_sites[:10]:  # Limit to first 10 for prompt size
+            url = site.get('url', 'Unknown')
+            confidence = site.get('confidence', 'unknown')
+            score = site.get('confidence_score', 0)
+            rce_conf = site.get('rce_confirmed', False)
+            endpoints = site.get('endpoints', [])
+            findings = site.get('findings', {})
+            cves = site.get('correlated_cves', [])
+            assessment = site.get('assessment_reason', '')
+            score_factors = site.get('score_factors', [])
+            
+            sites_summary.append({
+                'url': url,
+                'confidence': confidence,
+                'score': score,
+                'rce_confirmed': rce_conf,
+                'endpoint_count': len(endpoints),
+                'react_version': findings.get('react_version') or 'Unknown',
+                'cves': [c.get('id', '') for c in cves[:3]],
+                'assessment': assessment,
+                'key_factors': score_factors[:3]
+            })
+        
+        # Build CVE list
+        all_cves = set()
+        for site in vulnerable_sites:
+            for cve in site.get('correlated_cves', []):
+                all_cves.add(cve.get('id', ''))
+        
+        stats_text = ""
+        if summary_stats:
+            stats_text = f"""
+## SCAN STATISTICS:
+- Total targets scanned: {summary_stats.get('total_targets', 'N/A')}
+- Vulnerable sites: {summary_stats.get('vulnerable_count', 0)}
+- RCE confirmed: {summary_stats.get('rce_confirmed_count', 0)}
+- Indicator-based: {summary_stats.get('indicator_count', 0)}
+- Related CVEs found: {summary_stats.get('cve_count', 0)}
+"""
+        
+        sites_json = json.dumps(sites_summary, indent=2, default=str)
+        
+        return f"""You are an expert security researcher analyzing React2Shell scan results for CVE-2025-55182 (React Server Components RCE).
+
+Analyze the scan results and provide a comprehensive post-scan analysis with actionable recommendations.
+
+{stats_text}
+
+## VULNERABLE SITES DETECTED:
+```json
+{sites_json}
+```
+
+## ALL RELATED CVEs FOUND:
+{', '.join(sorted(all_cves)) if all_cves else 'None (CVE-2025-55182 only)'}
+
+## ANALYSIS REQUIREMENTS:
+
+Provide a comprehensive analysis in Markdown format covering:
+
+### 1. FINDINGS EXPLANATION
+- Explain what the scanner found and why it matters
+- Break down the confidence scores and what they mean
+- Distinguish between RCE-confirmed vs indicator-based findings
+- Explain the significance of detected endpoints, versions, and frameworks
+
+### 2. MANUAL TESTING RECOMMENDATIONS
+For each vulnerable site, provide:
+- **Step-by-step manual verification** using curl/browser
+- **Specific endpoints to test** (prioritize the most promising ones)
+- **What to look for** in responses (headers, content, status codes)
+- **Safe proof-of-concept** commands (math calculations, NOT malicious payloads)
+- **Common false positives** and how to rule them out
+
+### 3. DEEPER TESTING GUIDANCE
+For sites with high confidence scores or interesting indicators:
+- **Specific endpoints** that warrant deeper investigation
+- **Testing techniques** for each endpoint type (RSC, Server Actions, etc.)
+- **Progressive testing approach** (start safe, escalate carefully)
+- **What additional information** to gather (headers, response timing, error messages)
+- **Authentication bypass techniques** if applicable
+
+### 4. CVE-SPECIFIC TESTING GUIDANCE
+For each CVE found (including CVE-2025-55182 and any correlated CVEs):
+- **Free/open-source tools** to test the CVE (e.g., Burp Suite Community, OWASP ZAP, Nuclei, custom scripts)
+- **Specific test commands** or payloads (safe, non-destructive)
+- **How to verify** the vulnerability exists
+- **Exploitation complexity** and prerequisites
+- **References** to public PoCs or advisories
+
+### 5. PRIORITIZATION
+- Rank sites by **exploitation likelihood** (highest first)
+- Identify **low-hanging fruit** vs **requires more work**
+- Suggest which sites to **test first** based on indicators
+
+### 6. TOOLS AND RESOURCES
+List free tools that can help with:
+- **Manual testing**: curl, Burp Suite Community, OWASP ZAP, Postman
+- **Payload generation**: Custom scripts, online generators
+- **Response analysis**: jq, grep, browser DevTools
+- **Network analysis**: Wireshark, tcpdump
+- **CVE-specific scanners**: Nuclei, custom templates
+
+### 7. NEXT STEPS
+- **Immediate actions** to take
+- **Information gathering** before exploitation attempts
+- **Documentation** to prepare
+- **When to escalate** to more advanced techniques
+
+## FORMATTING:
+- Use clear Markdown headers (##, ###)
+- Include code blocks for all commands
+- Use bullet points for lists
+- Bold important warnings or notes
+- Include "⚠️" for warnings, "✅" for confirmed findings, "🔍" for investigation needed
+
+## IMPORTANT:
+- Focus on **actionable, practical guidance**
+- Recommend **free/open-source tools** only
+- Emphasize **safe testing** (no destructive payloads)
+- Be specific with **exact commands and endpoints**
+- Explain **why** each recommendation matters
+
+Current date: {datetime.now().strftime("%B %d, %Y")}"""
+
 
 class AIReportError(Exception):
     """Exception raised for AI report generation errors."""

@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.28.1 - Improved RCE test error handling and timeout
+# Version: v2.29.0 - AI-powered post-scan analysis with testing recommendations
 #
 
 set -e

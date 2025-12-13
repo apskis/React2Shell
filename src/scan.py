@@ -22,7 +22,7 @@ from src.utils.validators import mask_credentials, mask_api_key
 from src.utils.logger import LogWriter
 
 
-VERSION = "v2.28.1"
+VERSION = "v2.29.0"
 
 
 def create_parser():
