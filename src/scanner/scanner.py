@@ -249,8 +249,9 @@ class ReactScanner:
                     if quick_waf.get('protected') and quick_waf.get('waf_type'):
                         waf_type = quick_waf.get('waf_type')
                         self.log(f"[WAF] Detected: {waf_type}", "INFO")
-            except Exception:
-                pass  # Use defaults on error
+            except Exception as e:
+                if self.verbose:
+                    self.log(f"Error during OS/WAF detection: {type(e).__name__}: {str(e)[:200]}", "DEBUG")
 
             # Run RCE payload test with detected OS type and WAF type
             rce_result = self.payload_tester.test_rce(
@@ -292,13 +293,14 @@ class ReactScanner:
         result['findings'] = js_findings
         
         # Step 3: Check RSC endpoints
+        endpoints = self.detector.check_rsc_endpoints(url)
+
+        # Step 3b: Auth bypass testing if enabled
         if self.enable_auth_bypass:
-            # Use auth bypass version (to be implemented)
-            endpoints = self.detector.check_rsc_endpoints(url)
-            result['auth_bypass'] = {'tested': False}  # Placeholder
+            auth_bypass_result = self._test_auth_bypasses(url, endpoints)
+            result['auth_bypass'] = auth_bypass_result
         else:
-            endpoints = self.detector.check_rsc_endpoints(url)
-            result['auth_bypass'] = {'tested': False}
+            result['auth_bypass'] = {'tested': False, 'reason': 'disabled'}
         
         result['endpoints'] = endpoints
         
@@ -369,43 +371,144 @@ class ReactScanner:
             self.log(f"NOT VULNERABLE (Score: {score_result['score']}): {url}", "INFO")
         
         return result
-    
-    def scan_from_file(self, filename: str) -> List[Dict[str, Any]]:
+
+    def _test_auth_bypasses(self, url: str, endpoints: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
-        Scan multiple targets from file
-        
+        Test authentication bypass techniques on discovered endpoints.
+
+        Args:
+            url: Base URL
+            endpoints: List of discovered RSC endpoints
+
+        Returns:
+            Dictionary with auth bypass test results
+        """
+        from urllib.parse import urlparse
+
+        result = {
+            'tested': True,
+            'total_attempts': 0,
+            'successful_bypasses': [],
+            'blocked_attempts': 0,
+            'endpoints_tested': []
+        }
+
+        parsed = urlparse(url)
+        base_url = f"{parsed.scheme}://{parsed.netloc}"
+
+        # Test auth bypasses for each discovered endpoint
+        for endpoint_info in endpoints[:3]:  # Limit to first 3 endpoints to avoid excessive requests
+            endpoint = endpoint_info.get('endpoint', '')
+            if not endpoint:
+                continue
+
+            result['endpoints_tested'].append(endpoint)
+
+            # Generate auth bypass attempts
+            bypass_attempts = generate_auth_bypass_attempts(base_url, endpoint)
+
+            # Test a subset of bypasses (limit to avoid overwhelming target)
+            for desc, method, test_url, headers in bypass_attempts[:10]:
+                result['total_attempts'] += 1
+                with self._request_count_lock:
+                    self._auth_bypass_attempts += 1
+
+                try:
+                    # Make the bypass request
+                    response = self.http_client.make_request(
+                        test_url,
+                        method=method if method in ['GET', 'HEAD'] else 'POST',
+                        use_cache=False
+                    )
+
+                    if response:
+                        # Check if bypass was successful (got through to endpoint)
+                        if response.status_code in [200, 201, 202]:
+                            # Check for RSC/React indicators in response
+                            content_type = response.headers.get('Content-Type', '')
+                            if ('application/x-next-rsc' in content_type or
+                                'text/x-component' in content_type or
+                                response.text and ('$' in response.text[:100] or 'React' in response.text[:500])):
+                                result['successful_bypasses'].append({
+                                    'technique': desc,
+                                    'url': test_url,
+                                    'status_code': response.status_code
+                                })
+                                with self._request_count_lock:
+                                    self._auth_bypass_successes += 1
+                                self.log(f"[AUTH BYPASS] Success: {desc} on {endpoint}", "FOUND")
+                        elif response.status_code in [401, 403]:
+                            result['blocked_attempts'] += 1
+                            with self._request_count_lock:
+                                self._auth_bypass_blocks += 1
+
+                except Exception as e:
+                    if self.verbose:
+                        self.log(f"Auth bypass error ({desc}): {type(e).__name__}", "DEBUG")
+
+        return result
+
+    def scan_from_file(self, filename: str, max_targets: int = 100000) -> List[Dict[str, Any]]:
+        """
+        Scan multiple targets from file with size limit
+
         Args:
             filename: Path to file containing URLs (one per line)
-            
+            max_targets: Maximum number of targets to read (default: 100000)
+
         Returns:
             List of scan results
         """
+        targets = []
         try:
             with open(filename, 'r', encoding='utf-8') as f:
-                targets = [line.strip() for line in f if line.strip()]
+                for i, line in enumerate(f):
+                    if i >= max_targets:
+                        self.log(f"Reached max targets limit ({max_targets}), stopping file read", "WARN")
+                        break
+                    line = line.strip()
+                    if line:
+                        targets.append(line)
         except Exception as e:
             self.log(f"Error reading file {filename}: {str(e)}", "ERROR")
             return []
+
+        if not targets:
+            self.log(f"No valid targets found in {filename}", "WARN")
+            return []
         
         results = []
-        
+
+        # Per-target timeout (2 minutes default, accounts for multiple requests per target)
+        per_target_timeout = self.timeout * 6  # 6x single request timeout
+
         # Use threading for parallel scanning
         with concurrent.futures.ThreadPoolExecutor(max_workers=self.threads) as executor:
             future_to_url = {executor.submit(self.scan_target, url): url for url in targets}
-            
+
             for future in concurrent.futures.as_completed(future_to_url):
                 url = future_to_url[future]
                 try:
-                    result = future.result()
+                    # Apply per-target timeout when getting result
+                    result = future.result(timeout=per_target_timeout)
                     results.append(result)
+                except concurrent.futures.TimeoutError:
+                    self.log(f"Timeout scanning {url} (exceeded {per_target_timeout}s)", "WARN")
+                    results.append({
+                        'url': url,
+                        'error': f'Scan timeout after {per_target_timeout}s',
+                        'vulnerable': False,
+                        'confidence': 'none',
+                        'confidence_score': 0
+                    })
                 except Exception as e:
                     self.log(f"Exception scanning {url}: {str(e)}", "ERROR")
                     results.append({
                         'url': url,
-                        'error': str(e),
+                        'error': f"{type(e).__name__}: {str(e)[:200]}",
                         'vulnerable': False
                     })
-        
+
         return results
     
     def get_stats(self) -> Dict[str, Any]:

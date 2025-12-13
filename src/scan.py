@@ -16,6 +16,8 @@ parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
 
+from urllib.parse import urlparse
+
 from src.scanner import ReactScanner, ProxyManager
 from src.utils.network import get_public_ip, get_local_ip
 from src.utils.validators import mask_credentials, mask_api_key
@@ -23,6 +25,38 @@ from src.utils.logger import LogWriter
 
 
 VERSION = "v2.29.0"
+
+
+def deduplicate_by_hostname(results: list) -> tuple:
+    """
+    Deduplicate vulnerable results by hostname.
+
+    Args:
+        results: List of scan result dictionaries
+
+    Returns:
+        Tuple of (unique_vulnerable, duplicate_count)
+    """
+    seen_hosts = set()
+    unique_vulnerable = []
+    duplicate_count = 0
+
+    for r in results:
+        if not r.get('vulnerable'):
+            continue
+
+        try:
+            host = urlparse(r.get('url', '')).netloc
+        except Exception:
+            host = r.get('url', '')
+
+        if host and host not in seen_hosts:
+            seen_hosts.add(host)
+            unique_vulnerable.append(r)
+        elif host:
+            duplicate_count += 1
+
+    return unique_vulnerable, duplicate_count
 
 
 def create_parser():
@@ -333,7 +367,11 @@ def main():
     vulnerable = [r for r in results if r.get('vulnerable')]
     high_confidence = [r for r in vulnerable if r.get('confidence') == 'high']
     rce_confirmed = [r for r in results if r.get('rce_confirmed')]
-    
+
+    # Deduplicate by hostname
+    unique_vulnerable, duplicate_count = deduplicate_by_hostname(results)
+    unique_high = [r for r in unique_vulnerable if r.get('confidence') == 'high']
+
     print("\n" + "=" * 60)
     print("SCAN SUMMARY")
     print("=" * 60)
@@ -343,14 +381,17 @@ def main():
     print(f"Scan Duration: {duration:.1f} seconds")
     if results:
         print(f"Average: {duration/len(results):.2f}s per target")
-    
+
     if rce_confirmed:
         print(f"\n[!!! RCE CONFIRMED !!!] {len(rce_confirmed)} target(s)")
         for r in rce_confirmed:
             print(f"  - {r.get('url')}")
-    
+
     print(f"\nVulnerable Targets: {len(vulnerable)}")
-    print(f"  High Confidence: {len(high_confidence)}")
+    print(f"  Unique Hosts: {len(unique_vulnerable)}")
+    if duplicate_count > 0:
+        print(f"  Duplicates (same host): {duplicate_count}")
+    print(f"  High Confidence: {len(unique_high)}")
     
     # Save results
     if args.output:

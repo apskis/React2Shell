@@ -397,10 +397,10 @@ class PayloadTester:
                         result['attempts'].append(attempt)
 
                 except requests.exceptions.RequestException as e:
-                    attempt['error'] = str(e)[:100]
+                    attempt['error'] = f"{type(e).__name__}: {str(e)[:500]}"
                     result['attempts'].append(attempt)
                 except Exception as e:
-                    attempt['error'] = str(e)[:100]
+                    attempt['error'] = f"{type(e).__name__}: {str(e)[:500]}"
                     result['attempts'].append(attempt)
 
         return result
