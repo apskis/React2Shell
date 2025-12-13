@@ -402,8 +402,11 @@ check_deps
 # Create output directory
 mkdir -p "$OUTPUT_DIR"
 
+# Get the directory where this script is located
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # Build scan command with optional arguments
-SCAN_CMD=(./scan_program.sh
+SCAN_CMD=("$SCRIPT_DIR/scan_program.sh"
     -n "$OUTPUT_PREFIX"
     -p "$PROXY_URL"
     -t "$THREADS"

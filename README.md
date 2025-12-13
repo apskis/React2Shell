@@ -4,12 +4,32 @@
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and proxy IP tracking.
 
+## 📖 Getting Started
+
+**What is this?** A security scanner that finds React Server Components RCE vulnerabilities (CVE-2025-55182) in web applications.
+
+**What do I need?**
+- A Linux VPS (Ubuntu/Debian)
+- A proxy service account ([Webshare.io](https://proxy.webshare.io/))
+- 15-30 minutes for setup
+
+**How long does setup take?**
+- **First-time setup:** 15-30 minutes (12 steps)
+- **Running a scan:** 10 minutes to several hours (depends on number of targets)
+
+**Where do I start?**
+1. Read [Prerequisites](#prerequisites) - Make sure you have what you need
+2. Follow [Installation & Setup](#installation--setup) - Complete 12-step setup guide
+3. Try [Quick Start](#quick-start---your-first-scan) - Run your first scan
+
+**Need help?** Check [Troubleshooting](#troubleshooting) or [Command Reference](#command-reference).
+
 ## Table of Contents
 
 1. [Features](#features)
 2. [Prerequisites](#prerequisites)
 3. [Installation & Setup](#installation--setup)
-4. [Quick Start](#quick-start)
+4. [Quick Start](#quick-start---your-first-scan)
 5. [Running Scans](#running-scans)
 6. [Understanding Scan Modes](#understanding-scan-modes)
 7. [Advanced Features](#advanced-features)
@@ -17,6 +37,41 @@ Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes
 9. [Troubleshooting](#troubleshooting)
 10. [Command Reference](#command-reference)
 11. [References](#references)
+
+---
+
+## 🚀 Quick Navigation
+
+**New to React2Shell?** Follow these sections in order:
+
+1. **[Prerequisites](#prerequisites)** - Gather what you need (VPS, proxy account, etc.)
+2. **[Installation & Setup](#installation--setup)** - Complete 12-step setup guide (15-30 minutes)
+3. **[Quick Start](#quick-start---your-first-scan)** - Run your first scan (10 steps)
+
+**Already set up?** Jump to:
+
+- **[Running Scans](#running-scans)** - Complete scan workflow
+- **[Scan Options](#scan-options)** - Customize your scans (safe mode, callbacks, etc.)
+- **[Command Reference](#command-reference)** - All available commands
+- **[Troubleshooting](#troubleshooting)** - Common issues and solutions
+
+**Quick Commands Reference:**
+
+```bash
+# First time setup
+cd ~/React2Shell
+source venv/bin/activate
+export PROXY="http://username:password@p.webshare.io:80"
+
+# Run a scan
+screen -S scan-session
+cd ~/React2Shell && source venv/bin/activate
+./scripts/fast_scan.sh domains.txt my-scan
+
+# Check results
+cd my-scan-scan/
+cat my-scan_results.json | jq '.[] | select(.rce_confirmed == true)'
+```
 
 ---
 
@@ -37,40 +92,80 @@ Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes
 
 ## Prerequisites
 
-Before starting, ensure you have:
+**Checklist - Gather these before starting:**
 
-- **Linux VPS** (Ubuntu/Debian recommended)
-- **Proxy service** account ([Webshare.io](https://proxy.webshare.io/) recommended)
-- **Optional:** NVD API key ([Request here](https://nvd.nist.gov/developers/request-an-api-key))
-- **Optional:** Webhook.site URL for callback verification
-- **Optional:** Anthropic API key for AI-enhanced reports ([Get here](https://console.anthropic.com/))
+- [ ] **Linux VPS** (Ubuntu/Debian recommended) - You need SSH access
+- [ ] **Proxy service account** - [Webshare.io](https://proxy.webshare.io/) recommended (REQUIRED)
+- [ ] **Optional:** NVD API key - [Request here](https://nvd.nist.gov/developers/request-an-api-key) (for enhanced CVE correlation)
+- [ ] **Optional:** Webhook.site URL - [Get one here](https://webhook.site) (for RCE verification)
+- [ ] **Optional:** Anthropic API key - [Get here](https://console.anthropic.com/) (for AI-enhanced reports)
+
+**What you'll need:**
+- SSH access to your VPS
+- Your proxy username and password from Webshare.io
+- Basic command-line knowledge (copy/paste commands is fine)
 
 ---
 
 ## Installation & Setup
 
-Complete VPS setup guide - follow each step in order.
+**📋 Complete VPS setup guide - follow each step in order. Don't skip steps!**
 
-### Step 1: Connect to Your VPS
+---
+
+### ✅ Step 1: Connect to Your VPS
+
+**What to do:**
+1. Open your terminal/SSH client
+2. Connect to your VPS using SSH
 
 ```bash
-# SSH into your VPS (replace with your details)
+# Replace 'your-vps-ip' with your actual VPS IP address
 ssh root@your-vps-ip
-# Or if using a non-root user:
+
+# OR if you're using a non-root user:
 ssh username@your-vps-ip
 ```
 
-### Step 2: Update System Packages
+**✅ What you should see:**
+```
+Welcome to Ubuntu 22.04 LTS
+root@vps:~#
+```
+
+**⚠️ Troubleshooting:**
+- If connection fails, check your VPS IP and SSH key
+- Make sure your VPS is running and accessible
+
+---
+
+### ✅ Step 2: Update System Packages
+
+**What to do:**
+Run these commands to update your system packages.
 
 ```bash
 # Update package list
 sudo apt update
 
-# Upgrade existing packages (optional but recommended)
+# Upgrade existing packages (this may take a few minutes)
 sudo apt upgrade -y
 ```
 
-### Step 3: Install Python and Basic Tools
+**✅ What you should see:**
+```
+Reading package lists... Done
+Building dependency tree... Done
+...
+0 upgraded, 0 newly installed, 0 to remove
+```
+
+**⏱️ Expected time:** 2-5 minutes
+
+### ✅ Step 3: Install Python and Basic Tools
+
+**What to do:**
+Install Python and git (needed for the project).
 
 ```bash
 # Install Python 3.8+ and pip
@@ -78,16 +173,38 @@ sudo apt install python3 python3-pip python3-venv -y
 
 # Verify Python installation
 python3 --version
-# Should show Python 3.8 or higher
-
-# Install git (needed to clone repository)
-sudo apt install git -y
 ```
 
-### Step 4: Install Go Programming Language
+**✅ What you should see:**
+```
+Python 3.10.12
+```
+(or Python 3.8 or higher)
 
 ```bash
-# Remove any existing Go installation
+# Install git (needed to clone repository)
+sudo apt install git -y
+
+# Verify git installation
+git --version
+```
+
+**✅ What you should see:**
+```
+git version 2.34.1
+```
+
+**⚠️ If you see errors:** Make sure Step 2 completed successfully.
+
+---
+
+### ✅ Step 4: Install Go Programming Language
+
+**What to do:**
+Install Go (needed for subfinder and httpx tools).
+
+```bash
+# Remove any existing Go installation (if any)
 sudo rm -rf /usr/local/go
 
 # Download Go 1.24.11 (latest stable)
@@ -100,7 +217,7 @@ sudo tar -C /usr/local -xzf go1.24.11.linux-amd64.tar.gz
 # Clean up downloaded file
 rm go1.24.11.linux-amd64.tar.gz
 
-# Add Go to PATH (permanent)
+# Add Go to PATH (permanent - so it works after reboot)
 echo 'export PATH=$PATH:/usr/local/go/bin:~/go/bin' >> ~/.bashrc
 
 # Reload shell configuration
@@ -108,10 +225,24 @@ source ~/.bashrc
 
 # Verify Go installation
 go version
-# Should show: go version go1.24.11 linux/amd64
 ```
 
-### Step 5: Install Go Tools (subfinder and httpx)
+**✅ What you should see:**
+```
+go version go1.24.11 linux/amd64
+```
+
+**⚠️ If you see "command not found":**
+- Make sure you ran `source ~/.bashrc`
+- Try opening a new terminal/SSH session
+- Verify the file was extracted: `ls /usr/local/go/bin/go`
+
+**⏱️ Expected time:** 1-2 minutes
+
+### ✅ Step 5: Install Go Tools (subfinder and httpx)
+
+**What to do:**
+Install the subdomain discovery tools (subfinder and httpx).
 
 ```bash
 # Install subfinder (subdomain enumeration tool)
@@ -119,13 +250,34 @@ go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
 
 # Install httpx (HTTP probing and tech detection)
 go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+```
 
+**⏱️ This may take 2-5 minutes - be patient!**
+
+```bash
 # Verify tools are installed
 subfinder -version
 httpx -version
 ```
 
-### Step 6: Install Additional Utilities
+**✅ What you should see:**
+```
+v2.6.7
+v1.3.7
+```
+(or similar version numbers)
+
+**⚠️ If you see "command not found":**
+- Make sure Go is in your PATH: `echo $PATH | grep go`
+- Try: `~/go/bin/subfinder -version` (tools install to ~/go/bin)
+- If that works, add to PATH: `echo 'export PATH=$PATH:~/go/bin' >> ~/.bashrc && source ~/.bashrc`
+
+---
+
+### ✅ Step 6: Install Additional Utilities
+
+**What to do:**
+Install jq (for JSON parsing) and screen (for keeping scans running).
 
 ```bash
 # Install jq (JSON processor - needed for parsing scan results)
@@ -139,10 +291,22 @@ jq --version
 screen -v
 ```
 
-### Step 7: Clone React2Shell Repository
+**✅ What you should see:**
+```
+jq-1.6
+Screen version 4.09.00
+```
+(or similar)
+
+---
+
+### ✅ Step 7: Clone React2Shell Repository
+
+**What to do:**
+Download the React2Shell project to your VPS.
 
 ```bash
-# Navigate to home directory (or wherever you want the project)
+# Navigate to home directory
 cd ~
 
 # Clone the repository
@@ -153,23 +317,64 @@ cd React2Shell
 
 # Verify you're in the right place
 pwd
-# Should show: /root/React2Shell (or /home/username/React2Shell)
 ```
 
-### Step 8: Create Python Virtual Environment
+**✅ What you should see:**
+```
+/root/React2Shell
+```
+(or `/home/username/React2Shell` if using a non-root user)
+
+**✅ Verify files are there:**
+```bash
+ls -la
+```
+
+**✅ What you should see:**
+```
+README.md
+requirements.txt
+src/
+scripts/
+...
+```
+
+---
+
+### ✅ Step 8: Create Python Virtual Environment
+
+**What to do:**
+Create an isolated Python environment for the project.
 
 ```bash
+# Make sure you're in the React2Shell directory
+cd ~/React2Shell
+
 # Create virtual environment (isolates Python dependencies)
 python3 -m venv venv
 
 # Activate virtual environment
 source venv/bin/activate
-
-# You should see (venv) in your prompt now
-# Example: (venv) root@vps:~/React2Shell#
 ```
 
-### Step 9: Install Python Dependencies
+**✅ What you should see:**
+Your prompt should now show `(venv)` at the beginning:
+```
+(venv) root@vps:~/React2Shell#
+```
+
+**⚠️ Important:** You must activate the virtual environment every time you open a new terminal session:
+```bash
+cd ~/React2Shell
+source venv/bin/activate
+```
+
+---
+
+### ✅ Step 9: Install Python Dependencies
+
+**What to do:**
+Install the required Python packages.
 
 ```bash
 # Make sure virtual environment is activated (you should see (venv) in prompt)
@@ -180,26 +385,60 @@ pip install --upgrade pip
 
 # Install project dependencies
 pip install -r requirements.txt
-
-# Verify installation
-pip list
-# Should show: requests, urllib3
 ```
 
-### Step 10: Make Scripts Executable
+**✅ What you should see:**
+```
+Collecting requests
+...
+Successfully installed requests urllib3 ...
+```
+
+**✅ Verify installation:**
+```bash
+pip list
+```
+
+**✅ What you should see:**
+```
+Package    Version
+---------- -------
+pip        ...
+requests   ...
+urllib3    ...
+```
+
+**⏱️ Expected time:** 1-2 minutes
+
+---
+
+### ✅ Step 10: Make Scripts Executable
+
+**What to do:**
+Make the shell scripts executable so you can run them.
 
 ```bash
+# Make sure you're in the React2Shell directory
+cd ~/React2Shell
+
 # Make shell scripts executable
 chmod +x scripts/*.sh
 
 # Verify scripts are executable
 ls -la scripts/
-# Should show 'x' (executable) permissions
 ```
 
-### Step 11: Configure Screen (Recommended for Long Scans)
+**✅ What you should see:**
+The permissions should show `x` (executable):
+```
+-rwxr-xr-x 1 root root ... fast_scan.sh
+-rwxr-xr-x 1 root root ... scan_program.sh
+```
 
-Screen keeps scans running after disconnecting from SSH. **Highly recommended** for production scans:
+### ✅ Step 11: Configure Screen (Recommended for Long Scans)
+
+**What to do:**
+Configure screen to keep scans running after you disconnect from SSH. **Highly recommended!**
 
 ```bash
 # Create screen configuration file
@@ -218,7 +457,14 @@ EOF
 cat ~/.screenrc
 ```
 
-**Screen Commands Reference:**
+**✅ What you should see:**
+```
+defscrollback 10000
+autodetach on
+vbell off
+```
+
+**📖 Screen Commands Reference (save this for later):**
 ```bash
 # Start new screen session with a name
 screen -S scan-session
@@ -236,31 +482,60 @@ screen -dr scan-session
 # (Hold Ctrl, press A, release, then press D)
 ```
 
-### Step 12: Configure API Credentials
+**💡 Why use screen?**
+- If your SSH connection drops, your scan keeps running
+- You can disconnect and reconnect later to check progress
+- Essential for long-running scans
 
-#### Proxy (REQUIRED)
+### ✅ Step 12: Configure API Credentials
 
-**Get Proxy Credentials:**
+**📋 This step is REQUIRED - you cannot run scans without it!**
 
-1. Sign up at [Webshare.io](https://proxy.webshare.io/) (or use existing account)
-2. Go to Dashboard → Proxy List → Rotating Residential
-3. Copy your username and password
+---
 
-**Set Proxy Environment Variable:**
+#### 🔴 Proxy Configuration (REQUIRED)
+
+**Step 12a: Get Your Proxy Credentials**
+
+1. Go to [Webshare.io](https://proxy.webshare.io/) and sign up (or log in if you have an account)
+2. After logging in, go to **Dashboard** → **Proxy List** → **Rotating Residential**
+3. Find your **username** and **password** (they should be visible on the dashboard)
+4. **Copy both** - you'll need them in the next step
+
+**Step 12b: Set Proxy Environment Variable**
+
+**What to do:**
+Replace `YOUR_USERNAME` and `YOUR_PASSWORD` with your actual credentials from Webshare.io.
 
 ```bash
 # Replace YOUR_USERNAME and YOUR_PASSWORD with your actual credentials
 export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
-
-# Verify it's set
-echo $PROXY
-# Should show your proxy URL (credentials will be visible)
 ```
 
-**Make Proxy Persistent (Survives Reboots):**
+**Example (don't copy this - use your own credentials):**
+```bash
+export PROXY="http://john_doe:abc123xyz@p.webshare.io:80"
+```
+
+**✅ Verify it's set:**
+```bash
+echo $PROXY
+```
+
+**✅ What you should see:**
+```
+http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80
+```
+(Your actual credentials will be visible - this is normal)
+
+**Step 12c: Make Proxy Persistent (Survives Reboots)**
+
+**What to do:**
+Add the proxy to your `.bashrc` so it loads automatically every time you log in.
 
 ```bash
 # Add to ~/.bashrc so it loads on every login
+# Replace YOUR_USERNAME and YOUR_PASSWORD with your actual credentials
 echo 'export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"' >> ~/.bashrc
 
 # Reload configuration
@@ -270,134 +545,218 @@ source ~/.bashrc
 echo $PROXY
 ```
 
-**Important Notes:**
-- Don't use `sudo` when setting environment variables - it doesn't preserve them
-- Replace `YOUR_USERNAME` and `YOUR_PASSWORD` with your actual Webshare.io credentials
-- The proxy URL format must be exactly: `http://username:password@p.webshare.io:80`
-- **Priority Order**: The `PROXY` environment variable has **highest priority** and will be used automatically if set, even if you also provide `--proxy` command-line arguments. This allows you to set a default proxy globally and override it only when needed.
-
-#### NVD API Key (Optional)
-
-The scanner automatically performs CVE correlation by searching the NVD (National Vulnerability Database) for related vulnerabilities based on detected technologies (React version, Next.js version, React Server Components).
-
-Get free API key from [NVD](https://nvd.nist.gov/developers/request-an-api-key):
-
-**Set environment variable:**
-```bash
-export NVD_API_KEY="your-api-key-here"
+**✅ What you should see:**
+```
+http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80
 ```
 
-**Make it persistent (add to ~/.bashrc):**
+**⚠️ Important Notes:**
+- ❌ **Don't use `sudo`** when setting environment variables - it doesn't preserve them
+- ✅ Replace `YOUR_USERNAME` and `YOUR_PASSWORD` with your **actual** Webshare.io credentials
+- ✅ The proxy URL format must be exactly: `http://username:password@p.webshare.io:80`
+- ✅ The `PROXY` environment variable has **highest priority** and will be used automatically
+
+#### 🟡 NVD API Key (Optional - Recommended)
+
+**What it does:**
+Enables enhanced CVE correlation by searching the National Vulnerability Database for related vulnerabilities.
+
+**Step 12d: Get NVD API Key (Optional)**
+
+1. Go to [NVD API Key Request](https://nvd.nist.gov/developers/request-an-api-key)
+2. Fill out the form (it's free)
+3. Check your email for the API key
+4. Copy the API key
+
+**Step 12e: Set NVD API Key**
+
 ```bash
+# Replace 'your-api-key-here' with your actual NVD API key
+export NVD_API_KEY="your-api-key-here"
+
+# Verify it's set
+echo $NVD_API_KEY
+```
+
+**Make it persistent:**
+```bash
+# Add to ~/.bashrc
 echo 'export NVD_API_KEY="your-api-key-here"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-**How it works:**
-- **With API key**: Scanner performs live NVD API queries for each vulnerable target, searching for CVEs related to detected React/Next.js versions and technologies. Results include CVSS scores, descriptions, and references. Higher rate limits (0.6s delay).
-- **Without API key**: Uses local CVE database only (fallback mode). Lower rate limits (6s delay) if attempting API calls.
+**💡 How it works:**
+- **With API key**: Live NVD API queries, faster (0.6s delay), includes CVSS scores and references
+- **Without API key**: Uses local CVE database only, slower (6s delay)
 
-**What gets searched:**
+**📊 What gets searched:**
 - React version-specific CVEs (e.g., "React 19.0.0")
 - Next.js version-specific CVEs (e.g., "Next.js 14.1.0")
 - React Server Components vulnerabilities
 - General React/Next.js security advisories
 
-Results are saved in the enriched report file (`*_enriched.json`) with CVE details, severity ratings, and affected target counts.
+**✅ Results saved in:** `*_enriched.json` file with CVE details and severity ratings
 
-#### Callback URL (Recommended for RCE Verification)
+#### 🟡 Callback URL (Optional - Recommended for RCE Verification)
 
-**Get Callback URL:**
+**What it does:**
+Provides definitive proof of RCE by receiving a callback when code execution succeeds.
 
-1. Open https://webhook.site in your browser
-2. Copy your unique URL (looks like: `https://webhook.site/unique-id-here`)
-3. Keep the browser tab open to monitor callbacks
+**Step 12f: Get Callback URL (Optional but Recommended)**
 
-**Set Callback Environment Variable:**
+1. Open [https://webhook.site](https://webhook.site) in your browser
+2. You'll see a unique URL at the top (looks like: `https://webhook.site/abc123-def456-ghi789`)
+3. **Copy the entire URL** - this is your callback URL
+4. **Keep the browser tab open** - you'll monitor it during scans
+
+**Step 12g: Set Callback URL**
 
 ```bash
-# Replace YOUR-ID with the unique ID from webhook.site
-export CALLBACK_URL="https://webhook.site/YOUR-ID"
+# Replace 'YOUR-ID' with the unique ID from webhook.site
+# Example: If your URL is https://webhook.site/abc123-def456, use:
+export CALLBACK_URL="https://webhook.site/abc123-def456"
 
 # Verify it's set
 echo $CALLBACK_URL
 ```
 
-**Make Callback Persistent:**
+**✅ What you should see:**
+```
+https://webhook.site/abc123-def456-ghi789
+```
 
+**Make it persistent:**
 ```bash
 # Add to ~/.bashrc
 echo 'export CALLBACK_URL="https://webhook.site/YOUR-ID"' >> ~/.bashrc
-
-# Reload configuration
 source ~/.bashrc
 
 # Verify it's still set
 echo $CALLBACK_URL
 ```
 
-**What to Look For:**
-- When RCE is successful, your webhook receives: `GET /YOUR-ID?r=11111`
-- The `r=11111` parameter proves the server executed the math calculation `$((41*271))`
-- This provides definitive proof of code execution for bug bounty reports
+**🔍 What to Look For During Scans:**
+- When RCE is successful, your webhook will receive: `GET /YOUR-ID?r=11111`
+- The `r=11111` parameter proves the server executed: `$((41*271)) = 11111`
+- This provides **definitive proof** of code execution for bug bounty reports
+- You'll see the request appear in your webhook.site browser tab
 
-#### Anthropic API Key (Optional - AI-Enhanced Reports)
+#### 🟡 Anthropic API Key (Optional - AI-Enhanced Reports)
 
-The scanner can generate AI-enhanced bug bounty reports using Anthropic's Claude API. These reports include professional impact analysis, detailed reproduction steps, and context-aware remediation guidance.
+**What it does:**
+Enables AI-enhanced bug bounty reports with professional formatting, impact analysis, and detailed reproduction steps.
 
-**Get Anthropic API Key:**
+**Step 12h: Get Anthropic API Key (Optional)**
 
 1. Sign up at [Anthropic Console](https://console.anthropic.com/)
-2. Go to API Keys → Create Key
+2. Go to **API Keys** → **Create Key**
 3. Copy your API key (starts with `sk-ant-`)
+4. **Note:** You may need to add credits to your account
 
-**Set environment variable:**
+**Step 12i: Set Anthropic API Key**
+
 ```bash
+# Replace 'sk-ant-api03-your-key-here' with your actual API key
 export ANTHROPIC_API_KEY="sk-ant-api03-your-key-here"
+
+# Verify it's set
+echo $ANTHROPIC_API_KEY
 ```
 
-**Make it persistent (add to ~/.bashrc):**
+**Make it persistent:**
 ```bash
+# Add to ~/.bashrc
 echo 'export ANTHROPIC_API_KEY="sk-ant-api03-your-key-here"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-**Install the AI dependency:**
+**Step 12j: Install AI Dependency**
+
 ```bash
-# From the React2Shell directory with venv activated
+# Make sure you're in React2Shell directory
+cd ~/React2Shell
+
+# Create virtual environment if it doesn't exist
+python3 -m venv venv
+
+# Activate virtual environment
+source venv/bin/activate
+
+# Verify: you should see (venv) in your prompt
+# Example: (venv) root@vps:~/React2Shell#
+
+# Install the AI dependency
 pip install -e ".[ai]"
-# Or just: pip install anthropic>=0.39.0
+# OR just: pip install anthropic>=0.39.0
 ```
 
-**How it works:**
-- **With API key**: Reports are generated using Claude AI with professional bug bounty formatting, impact analysis, and step-by-step reproduction instructions
-- **Without API key**: Uses static template reports (still comprehensive, just not AI-enhanced)
-
-**Usage:**
+**✅ Verify installation:**
 ```bash
-# Generate AI-enhanced reports (after scanning)
-python -m src.reporting.cli -i results.json -o reports/ --ai
-
-# The scanner banner will show:
-# [+] Anthropic API key: sk-an•••••••••••••••... (AI reports available)
+pip list | grep anthropic
 ```
+
+**💡 How it works:**
+- **With API key**: AI-enhanced reports with professional formatting, impact analysis, step-by-step reproduction
+- **Without API key**: Static template reports (still comprehensive, just not AI-enhanced)
+
+**📝 Usage (after scanning):**
+```bash
+# Generate AI-enhanced reports
+python -m src.reporting.cli -i results.json -o reports/ --ai
+```
+
+---
+
+### ✅ Installation Complete!
+
+**🎉 Congratulations!** You've completed the installation. 
+
+**Quick verification checklist:**
+- [ ] Python 3.8+ installed (`python3 --version`)
+- [ ] Go installed (`go version`)
+- [ ] subfinder and httpx installed (`subfinder -version`, `httpx -version`)
+- [ ] React2Shell cloned (`cd ~/React2Shell && ls`)
+- [ ] Virtual environment created and activated (see `(venv)` in prompt)
+- [ ] Dependencies installed (`pip list`)
+- [ ] Scripts executable (`ls -la scripts/`)
+- [ ] **PROXY environment variable set** (`echo $PROXY` - REQUIRED!)
+- [ ] Optional: Callback URL set (`echo $CALLBACK_URL`)
+- [ ] Optional: NVD API key set (`echo $NVD_API_KEY`)
+- [ ] Optional: Anthropic API key set (`echo $ANTHROPIC_API_KEY`)
+
+**➡️ Next:** Go to [Quick Start](#quick-start---your-first-scan) to run your first scan!
 
 ---
 
 ## Quick Start - Your First Scan
 
-Follow these steps to run your first scan:
+**🎯 Follow these steps exactly to run your first scan.**
 
-### Step 1: Start Screen Session (Recommended)
+**Prerequisites:** Make sure you completed [Installation & Setup](#installation--setup) first!
+
+---
+
+### ✅ Step 1: Start Screen Session (Recommended)
+
+**What to do:**
+Start a screen session so your scan keeps running if you disconnect.
 
 ```bash
-# Start a named screen session (keeps scan running if you disconnect)
+# Start a named screen session
 screen -S scan-session
-
-# You'll see a new screen - you're now in the screen session
 ```
 
-### Step 2: Navigate to Project Directory
+**✅ What you should see:**
+A blank screen (you're now in the screen session).
+
+**💡 Tip:** If you get disconnected, your scan will keep running!
+
+---
+
+### ✅ Step 2: Navigate to Project Directory
+
+**What to do:**
+Go to the React2Shell directory.
 
 ```bash
 # Go to React2Shell directory
@@ -407,193 +766,424 @@ cd ~/React2Shell
 pwd
 ```
 
-### Step 3: Activate Virtual Environment
+**✅ What you should see:**
+```
+/root/React2Shell
+```
+(or `/home/username/React2Shell`)
+
+---
+
+### ✅ Step 3: Activate Virtual Environment
+
+**What to do:**
+Activate the Python virtual environment.
 
 ```bash
 # Activate Python virtual environment
 source venv/bin/activate
-
-# You should see (venv) in your prompt
-# Example: (venv) root@vps:~/React2Shell#
 ```
 
-### Step 4: Verify Environment Variables
+**✅ What you should see:**
+Your prompt should show `(venv)` at the beginning:
+```
+(venv) root@vps:~/React2Shell#
+```
+
+**⚠️ If you don't see `(venv)`:**
+- Make sure you're in the React2Shell directory
+- Try: `cd ~/React2Shell && source venv/bin/activate`
+
+---
+
+### ✅ Step 4: Verify Environment Variables
+
+**What to do:**
+Check that your environment variables are set correctly.
 
 ```bash
-# Check that PROXY is set (REQUIRED)
+# Check PROXY (REQUIRED - scan won't work without this!)
 echo $PROXY
-# Should show: http://username:password@p.webshare.io:80
+```
 
+**✅ What you should see:**
+```
+http://username:password@p.webshare.io:80
+```
+(Your actual credentials)
+
+**❌ If you see nothing or empty:**
+- Go back to [Step 12](#-step-12-configure-api-credentials) and set your PROXY
+- Run: `source ~/.bashrc` to reload your configuration
+
+**Optional checks:**
+```bash
 # Check CALLBACK_URL (optional but recommended)
 echo $CALLBACK_URL
 # Should show: https://webhook.site/YOUR-ID (if you set it)
 
-# Check NVD_API_KEY (optional but recommended for CVE correlation)
+# Check NVD_API_KEY (optional)
 echo $NVD_API_KEY
 # Should show: your-api-key-here (if you set it)
 
-# Check ANTHROPIC_API_KEY (optional for AI-enhanced reports)
+# Check ANTHROPIC_API_KEY (optional)
 echo $ANTHROPIC_API_KEY
 # Should show: sk-ant-api03-your-key-here (if you set it)
-
-# If PROXY is not set, go back to Step 12 and configure it
 ```
 
-### Step 5: Create Target File
+---
 
+### ✅ Step 5: Create Target File
+
+**What to do:**
+Create a file with the domains you want to scan (one per line).
+
+**Option A: Single target**
 ```bash
-# Create a file with target domains (one per line)
+# Replace 'target.com' with your actual target domain
 echo "target.com" > domains.txt
 
-# Or add multiple targets:
+# Verify the file
+cat domains.txt
+```
+
+**Option B: Multiple targets**
+```bash
+# Create file with multiple targets
 cat > domains.txt << EOF
 target1.com
 target2.com
 target3.com
 EOF
 
-# Verify the file was created
+# Verify the file
 cat domains.txt
 ```
 
-### Step 6: Run Your First Scan
+**✅ What you should see:**
+```
+target.com
+```
+(or multiple domains, one per line)
+
+**💡 Tip:** You can use any domain name - the scanner will discover subdomains automatically.
+
+---
+
+### ✅ Step 6: Run Your First Scan
+
+**What to do:**
+Run the scan script with your target file.
 
 ```bash
 # Run the scan (replace 'my-scan' with your preferred name)
-# This will create a folder: my-scan-scan/ with all results
 ./scripts/fast_scan.sh domains.txt my-scan
-
-# The scan will:
-# 1. Discover subdomains (subfinder)
-# 2. Detect React/Next.js sites (httpx)
-# 3. Scan for vulnerabilities (React2Shell scanner)
-# 4. Correlate CVEs (NVD database)
-# 5. Generate bug bounty reports
 ```
 
-### Step 7: Monitor the Scan
-
+**Example:**
 ```bash
-# Watch the output - you'll see:
-# - Subdomain discovery progress
-# - React/Next.js detection results
-# - Vulnerability scanning progress
-# - RCE confirmations (if found)
-# - CVE correlation results
-# - Report generation status
+./scripts/fast_scan.sh domains.txt google-ai
 ```
 
-### Step 8: Detach from Screen (Keep Scan Running)
-
-```bash
-# Press: Ctrl+A, then D (not Ctrl+D)
-# Hold Ctrl, press A, release, then press D
-# You'll see: [detached from screen-session]
-
-# The scan continues running in the background!
+**✅ What you should see:**
+The scan will start and show progress:
+```
+[1/5] Running subfinder...
+[2/5] Running httpx...
+[3/5] Scanning for vulnerabilities...
+...
 ```
 
-### Step 9: Reattach to Screen (Check Progress)
+**⏱️ Expected time:**
+- Small scan (1-10 domains): 10-30 minutes
+- Medium scan (10-100 domains): 30 minutes - 2 hours
+- Large scan (100+ domains): 2+ hours
+
+**📋 What the scan does:**
+1. **Subdomain discovery** (subfinder) - Finds all subdomains
+2. **Tech detection** (httpx) - Detects React/Next.js sites
+3. **Vulnerability scanning** - Tests for CVE-2025-55182
+4. **CVE correlation** - Maps findings to known CVEs
+5. **Report generation** - Creates bug bounty reports
+
+**⚠️ Important:**
+- The scan will create a folder: `my-scan-scan/` with all results
+- If RCE is confirmed, you'll see a big banner: `[!!! RCE CONFIRMED !!!]`
+- The scan stops immediately when RCE is confirmed (for that target)
+
+---
+
+### ✅ Step 7: Monitor the Scan
+
+**What to do:**
+Watch the output to see progress.
+
+**What you'll see:**
+```
+[1/5] Subfinder → Discovering subdomains...
+  Found 150 subdomains for target.com
+
+[2/5] httpx → Detecting React/Next.js sites...
+  Found 25 React sites
+
+[3/5] Scanner → Testing for vulnerabilities...
+  Testing https://target.com/_next/rsc...
+  [!!! RCE CONFIRMED !!!] https://target.com
+  ================================================================================
+  ...
+```
+
+**🔍 What to look for:**
+- Subdomain discovery progress
+- React/Next.js detection results
+- Vulnerability scanning progress
+- **RCE confirmations** (if found - big banner!)
+- CVE correlation results
+- Report generation status
+
+**💡 Tip:** Keep the screen session open to watch progress in real-time.
+
+---
+
+### ✅ Step 8: Detach from Screen (Keep Scan Running)
+
+**What to do:**
+Detach from screen so the scan keeps running even if you disconnect.
+
+**Press these keys in order:**
+1. Hold **Ctrl**
+2. Press **A** (while holding Ctrl)
+3. Release both keys
+4. Press **D**
+
+**✅ What you should see:**
+```
+[detached from scan-session]
+```
+
+**✅ The scan continues running in the background!**
+
+**⚠️ Important:** 
+- Don't press Ctrl+D (that closes the terminal)
+- Use Ctrl+A, then D (two separate key presses)
+
+---
+
+### ✅ Step 9: Reattach to Screen (Check Progress)
+
+**What to do:**
+Reconnect to your screen session to check scan progress.
 
 ```bash
 # List all screen sessions
 screen -ls
-
-# Reattach to your scan session
-screen -r scan-session
-
-# You'll see the current scan output
 ```
 
-### Step 10: Check Results
+**✅ What you should see:**
+```
+There is a screen on:
+  12345.scan-session    (Detached)
+```
 
 ```bash
-# After scan completes, check results folder
-ls -la my-scan-scan/
-
-# View vulnerable targets
-cat my-scan-scan/my-scan_results.json | jq '.[] | select(.rce_confirmed == true)'
-
-# View all results
-cat my-scan-scan/my-scan_results.json | jq '.'
-
-# Check reports
-ls -la my-scan-scan/my-scan_reports/
+# Reattach to your scan session
+screen -r scan-session
 ```
 
-**That's it!** Your first scan is complete. The scanner handles everything automatically.
+**✅ What you should see:**
+You'll see the current scan output - it's still running!
 
-**Next Steps:**
+**💡 Tip:** You can detach and reattach as many times as you want.
+
+---
+
+### ✅ Step 10: Check Results
+
+**What to do:**
+After the scan completes, check the results.
+
+```bash
+# Navigate to results folder (replace 'my-scan' with your scan name)
+cd my-scan-scan/
+
+# List all result files
+ls -la
+```
+
+**✅ What you should see:**
+```
+my-scan_subs.txt          # Discovered subdomains
+my-scan_httpx.json        # Tech detection results
+my-scan_react.txt         # React/Next.js endpoints
+my-scan_results.json      # Main scan results
+my-scan_cve_enriched.json # CVE-enriched results
+my-scan_reports/          # Bug bounty reports folder
+```
+
+**View vulnerable targets:**
+```bash
+# View only RCE confirmed targets
+cat my-scan_results.json | jq '.[] | select(.rce_confirmed == true)'
+```
+
+**View all results:**
+```bash
+# View all scan results
+cat my-scan_results.json | jq '.'
+```
+
+**Check reports:**
+```bash
+# List bug bounty reports
+ls -la my-scan_reports/
+
+# View a report
+cat my-scan_reports/*.md
+```
+
+---
+
+### 🎉 Congratulations!
+
+**Your first scan is complete!** 
+
+**📁 Results location:** `my-scan-scan/` folder
+
+**📝 Next steps:**
 - Review results in the `my-scan-scan/` folder
 - Check bug bounty reports in `my-scan-scan/my-scan_reports/`
-- Re-scan with different options (see [Running Scans](#running-scans) section)
+- Learn about [Running Scans](#running-scans) for advanced options
+- Read [Understanding Scan Modes](#understanding-scan-modes) to customize your scans
 
 ---
 
 ## Running Scans
 
-### Complete Scan Workflow (Step-by-Step)
+**📋 Complete scan workflow - follow these steps for every scan.**
 
-**Before Starting:**
-- ✅ VPS is set up (Steps 1-12 completed)
-- ✅ PROXY environment variable is set
-- ✅ CALLBACK_URL is set (optional but recommended)
-- ✅ You're in the React2Shell directory
+**Before Starting Checklist:**
+- [ ] VPS is set up ([Installation & Setup](#installation--setup) completed)
+- [ ] PROXY environment variable is set (`echo $PROXY` shows your proxy)
+- [ ] Optional: CALLBACK_URL is set (`echo $CALLBACK_URL`)
+- [ ] Optional: NVD_API_KEY is set (`echo $NVD_API_KEY`)
 
-**Step-by-Step Scan Process:**
+---
 
-#### 1. Start Screen Session
+### 📝 Step-by-Step Scan Process
+
+#### ✅ Step 1: Start Screen Session
+
+**What to do:**
+Start a screen session to keep your scan running if you disconnect.
 
 ```bash
 # Start a named screen session
 screen -S scan-session
-
-# You're now in a screen session (scan will continue if you disconnect)
 ```
 
-#### 2. Navigate to Project
+**✅ What you should see:**
+A blank screen (you're now in the screen session).
+
+---
+
+#### ✅ Step 2: Navigate to Project
+
+**What to do:**
+Go to the React2Shell directory.
 
 ```bash
 # Go to React2Shell directory
 cd ~/React2Shell
+
+# Verify you're in the right place
+pwd
 ```
 
-#### 3. Activate Virtual Environment
+**✅ What you should see:**
+```
+/root/React2Shell
+```
+
+---
+
+#### ✅ Step 3: Activate Virtual Environment
+
+**What to do:**
+Activate the Python virtual environment.
 
 ```bash
 # Activate Python virtual environment
 source venv/bin/activate
-
-# Verify: you should see (venv) in your prompt
 ```
 
-#### 4. Verify Environment Variables
+**✅ What you should see:**
+Your prompt should show `(venv)`:
+```
+(venv) root@vps:~/React2Shell#
+```
+
+---
+
+#### ✅ Step 4: Verify Environment Variables
+
+**What to do:**
+Check that your environment variables are set.
 
 ```bash
-# Check PROXY (required)
+# Check PROXY (REQUIRED)
 echo $PROXY
-# Must show: http://username:password@p.webshare.io:80
+```
 
+**✅ What you should see:**
+```
+http://username:password@p.webshare.io:80
+```
+
+**❌ If empty:** Go back to [Step 12](#-step-12-configure-api-credentials) and set your PROXY.
+
+**Optional checks:**
+```bash
 # Check CALLBACK_URL (optional)
 echo $CALLBACK_URL
 # Should show: https://webhook.site/YOUR-ID (if set)
+
+# Check NVD_API_KEY (optional)
+echo $NVD_API_KEY
+# Should show: your-api-key-here (if set)
 ```
 
-#### 5. Prepare Target File
+---
 
+#### ✅ Step 5: Prepare Target File
+
+**What to do:**
+Create a file with target domains (one per line).
+
+**Option A: Single target**
 ```bash
-# Option A: Single target
+# Replace 'target.com' with your actual target
 echo "target.com" > domains.txt
 
-# Option B: Multiple targets (create file with editor)
+# Verify
+cat domains.txt
+```
+
+**Option B: Multiple targets (using editor)**
+```bash
+# Open nano editor
 nano domains.txt
+
 # Add one domain per line:
 # target1.com
 # target2.com
 # target3.com
-# Save: Ctrl+X, then Y, then Enter
 
-# Option C: Multiple targets (one command)
+# Save: Press Ctrl+X, then Y, then Enter
+```
+
+**Option C: Multiple targets (one command)**
+```bash
+# Create file with multiple targets
 cat > domains.txt << EOF
 target1.com
 target2.com
@@ -604,19 +1194,42 @@ EOF
 cat domains.txt
 ```
 
-#### 6. Run the Scan
+**✅ What you should see:**
+```
+target.com
+```
+(or multiple domains, one per line)
+
+---
+
+#### ✅ Step 6: Run the Scan
+
+**What to do:**
+Run the scan script with your target file.
 
 ```bash
 # Basic scan command
+# Replace 'program-name' with your preferred name
 ./scripts/fast_scan.sh domains.txt program-name
-
-# Example: Scan targets for "google-ai" program
-./scripts/fast_scan.sh domains.txt google-ai
-
-# This creates: google-ai-scan/ folder with all results
 ```
 
-**What Happens During Scan:**
+**Example:**
+```bash
+# Scan targets for "google-ai" program
+./scripts/fast_scan.sh domains.txt google-ai
+```
+
+**✅ What happens:**
+- Creates folder: `program-name-scan/` with all results
+- Runs subdomain discovery
+- Detects React/Next.js sites
+- Scans for vulnerabilities
+- Correlates CVEs
+- Generates bug bounty reports
+
+**⏱️ Expected time:** Depends on number of targets (see [Quick Start](#quick-start---your-first-scan) for timing estimates)
+
+**📋 What Happens During Scan:**
 
 1. **Subdomain Discovery** (subfinder)
    - Discovers subdomains for each target domain
@@ -642,65 +1255,136 @@ cat domains.txt
    - Generates bug bounty reports
    - Saves to: `program-name_reports/` folder
 
-#### 7. Monitor Scan Progress
+---
 
-```bash
-# Watch the output in real-time
-# You'll see:
-# - [1/5] Subfinder → Subdomain enumeration
-# - [2/5] httpx → Tech detection
-# - [3/5] Scanner → Vulnerability detection
-# - [4/5] CVE Correlate → CVE mapping
-# - [5/5] Reports → Bug bounty report generation
+#### ✅ Step 7: Monitor Scan Progress
 
-# If RCE is confirmed, you'll see:
-# ================================================================================
-# [!!! RCE CONFIRMED !!!] https://target.com
-# ================================================================================
+**What to do:**
+Watch the output to see scan progress.
+
+**What you'll see:**
+```
+[1/5] Subfinder → Subdomain enumeration
+  Found 150 subdomains for target.com
+
+[2/5] httpx → Tech detection
+  Found 25 React sites
+
+[3/5] Scanner → Vulnerability detection
+  Testing https://target.com/_next/rsc...
+  [!!! RCE CONFIRMED !!!] https://target.com
+  ================================================================================
+  ...
+
+[4/5] CVE Correlate → CVE mapping
+  Found 3 related CVEs
+
+[5/5] Reports → Bug bounty report generation
+  Generated 1 report(s)
 ```
 
-#### 8. Detach from Screen (Keep Running)
+**🔍 What to look for:**
+- Subdomain discovery progress
+- React/Next.js detection results
+- **RCE confirmations** (big banner if found!)
+- CVE correlation results
+- Report generation status
 
-```bash
-# Press: Ctrl+A, then D
-# (Hold Ctrl, press A, release, then press D)
-# You'll see: [detached from scan-session]
+---
 
-# Scan continues running in background!
+#### ✅ Step 8: Detach from Screen (Keep Running)
+
+**What to do:**
+Detach from screen so the scan keeps running.
+
+**Press these keys:**
+1. Hold **Ctrl**
+2. Press **A** (while holding Ctrl)
+3. Release both keys
+4. Press **D**
+
+**✅ What you should see:**
+```
+[detached from scan-session]
 ```
 
-#### 9. Reattach to Check Progress
+**✅ The scan continues running in the background!**
+
+---
+
+#### ✅ Step 9: Reattach to Check Progress
+
+**What to do:**
+Reconnect to check scan progress.
 
 ```bash
 # List screen sessions
 screen -ls
-
-# Reattach to scan session
-screen -r scan-session
-
-# View current scan output
 ```
 
-#### 10. Check Results After Completion
+**✅ What you should see:**
+```
+There is a screen on:
+  12345.scan-session    (Detached)
+```
 
 ```bash
-# Navigate to results folder
+# Reattach to scan session
+screen -r scan-session
+```
+
+**✅ What you should see:**
+Current scan output - it's still running!
+
+---
+
+#### ✅ Step 10: Check Results After Completion
+
+**What to do:**
+After the scan completes, check the results.
+
+```bash
+# Navigate to results folder (replace 'program-name' with your scan name)
 cd program-name-scan/
 
 # List all result files
 ls -la
+```
 
-# View vulnerable targets only
+**✅ What you should see:**
+```
+program-name_subs.txt          # Discovered subdomains
+program-name_httpx.json        # Tech detection results
+program-name_react.txt         # React/Next.js endpoints
+program-name_results.json      # Main scan results
+program-name_cve_enriched.json # CVE-enriched results
+program-name_reports/          # Bug bounty reports folder
+```
+
+**View vulnerable targets:**
+```bash
+# View only RCE confirmed targets
 cat program-name_results.json | jq '.[] | select(.rce_confirmed == true)'
+```
 
-# View all results
+**View all results:**
+```bash
+# View all scan results
 cat program-name_results.json | jq '.'
+```
 
+**View CVE summary:**
+```bash
 # View CVE-enriched results
 cat program-name_cve_enriched.json | jq '.cve_summary'
+```
 
-# Check bug bounty reports
+**Check bug bounty reports:**
+```bash
+# List reports
 ls -la program-name_reports/
+
+# View a report
 cat program-name_reports/*.md
 ```
 
@@ -1187,31 +1871,282 @@ The `reproduction_steps` field in results JSON contains a complete analyst guide
 
 ## Troubleshooting
 
-### "PROXY not set" error
+**🔧 Common issues and step-by-step solutions.**
+
+---
+
+### ❌ Error: "PROXY not set" or "PROXY environment variable required"
+
+**Problem:** The scanner can't find your proxy configuration.
+
+**Solution:**
+
+**Step 1: Check if PROXY is set**
 ```bash
-export PROXY="http://user:pass@p.webshare.io:80"
-# Don't use sudo - it doesn't preserve env vars
+echo $PROXY
 ```
 
-### SSL/Certificate errors
+**If empty or nothing shows:**
+
+**Step 2: Set PROXY environment variable**
+```bash
+# Replace YOUR_USERNAME and YOUR_PASSWORD with your actual Webshare.io credentials
+export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"
+
+# Verify it's set
+echo $PROXY
+```
+
+**Step 3: Make it persistent (so it survives reboots)**
+```bash
+# Add to ~/.bashrc
+echo 'export PROXY="http://YOUR_USERNAME:YOUR_PASSWORD@p.webshare.io:80"' >> ~/.bashrc
+
+# Reload configuration
+source ~/.bashrc
+
+# Verify again
+echo $PROXY
+```
+
+**⚠️ Important:**
+- ❌ **Don't use `sudo`** when setting environment variables - it doesn't preserve them
+- ✅ Make sure you're using your actual Webshare.io username and password
+- ✅ The format must be exactly: `http://username:password@p.webshare.io:80`
+
+**Still not working?**
+- Make sure you're in the same terminal session where you set the variable
+- Try opening a new SSH session and check again
+- Verify your Webshare.io credentials are correct
+
+---
+
+### ❌ Error: SSL/Certificate errors
+
+**Problem:** Certificate verification fails for internal domains or custom CAs.
+
+**Solution:**
+
+**Option 1: Use custom CA certificate**
 ```bash
 # For internal domains with custom CA
-./fast_scan.sh domains.txt name --ca-cert /path/to/ca.pem
+./scripts/fast_scan.sh domains.txt program-name --ca-cert /path/to/ca.pem
 ```
 
-### Scan running slow
+**Option 2: Disable SSL verification (not recommended for production)**
 ```bash
-# Reduce threads
-./fast_scan.sh domains.txt name -t 20
-
-# Skip CVE correlation
-./fast_scan.sh domains.txt name --no-correlate
+# Use the scanner directly with SSL verification disabled
+python -m src.scan -f domains.txt --no-verify-ssl
 ```
 
-### RCE not confirming but indicators found
-- Target may have patched version
-- WAF may be blocking (try manually with WAF bypass)
-- Verify callback URL is set correctly if using callback verification
+**⚠️ Warning:** Disabling SSL verification reduces security. Only use for testing.
+
+---
+
+### ⏱️ Problem: Scan running very slow
+
+**Problem:** Scan is taking too long or seems stuck.
+
+**Solution:**
+
+**Step 1: Reduce thread count**
+```bash
+# Reduce threads (default is 50, try 20)
+./scripts/fast_scan.sh domains.txt program-name -t 20
+```
+
+**Step 2: Skip CVE correlation (if not needed)**
+```bash
+# Skip CVE correlation to speed up scan
+./scripts/fast_scan.sh domains.txt program-name --no-correlate
+```
+
+**Step 3: Check if scan is actually running**
+```bash
+# Reattach to screen session to check progress
+screen -r scan-session
+
+# Or check if process is running
+ps aux | grep fast_scan
+```
+
+**💡 Tips:**
+- Large scans (100+ domains) can take hours - this is normal
+- Subdomain discovery is usually the slowest part
+- Use `--use-react` for re-scans to skip discovery (much faster)
+
+---
+
+### ❌ Problem: RCE not confirming but indicators found
+
+**Problem:** Scanner finds indicators but can't confirm RCE.
+
+**Possible causes and solutions:**
+
+**Cause 1: Target may have patched version**
+- **Solution:** Check if target updated React/Next.js since scan
+- **Action:** Re-scan to verify current version
+
+**Cause 2: WAF may be blocking**
+- **Solution:** Scanner should try WAF bypasses automatically
+- **Action:** Check scan output for WAF detection messages
+- **Manual test:** Try with different WAF bypass techniques
+
+**Cause 3: Callback URL not set correctly**
+- **Solution:** Verify callback URL is set and accessible
+```bash
+# Check if callback URL is set
+echo $CALLBACK_URL
+
+# Should show: https://webhook.site/YOUR-ID
+
+# Test callback URL manually
+curl "https://webhook.site/YOUR-ID?test=123"
+# Check webhook.site browser tab - you should see the request
+```
+
+**Cause 4: Proxy issues**
+- **Solution:** Verify proxy is working
+```bash
+# Test proxy connection
+curl -x $PROXY https://httpbin.org/ip
+# Should return a different IP (your proxy IP)
+```
+
+---
+
+### ❌ Error: "command not found: subfinder" or "command not found: httpx"
+
+**Problem:** Go tools are not in your PATH.
+
+**Solution:**
+
+**Step 1: Check if tools are installed**
+```bash
+# Check if tools exist in ~/go/bin
+ls ~/go/bin/subfinder
+ls ~/go/bin/httpx
+```
+
+**Step 2: Add Go bin to PATH**
+```bash
+# Add to PATH
+echo 'export PATH=$PATH:~/go/bin' >> ~/.bashrc
+
+# Reload configuration
+source ~/.bashrc
+
+# Verify
+subfinder -version
+httpx -version
+```
+
+**Step 3: If tools don't exist, reinstall**
+```bash
+# Reinstall subfinder
+go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest
+
+# Reinstall httpx
+go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest
+```
+
+---
+
+### ❌ Error: "No module named 'requests'" or Python import errors
+
+**Problem:** Python dependencies not installed or virtual environment not activated.
+
+**Solution:**
+
+**Step 1: Make sure you're in the React2Shell directory**
+```bash
+cd ~/React2Shell
+```
+
+**Step 2: Activate virtual environment**
+```bash
+source venv/bin/activate
+
+# Verify: you should see (venv) in your prompt
+```
+
+**Step 3: Reinstall dependencies**
+```bash
+# Upgrade pip
+pip install --upgrade pip
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Verify installation
+pip list | grep requests
+```
+
+---
+
+### ❌ Error: "Permission denied" when running scripts
+
+**Problem:** Scripts are not executable.
+
+**Solution:**
+
+**Step 1: Make scripts executable**
+```bash
+cd ~/React2Shell
+chmod +x scripts/*.sh
+```
+
+**Step 2: Verify permissions**
+```bash
+ls -la scripts/
+# Should show 'x' (executable) permissions
+```
+
+---
+
+### ❌ Problem: Screen session not working
+
+**Problem:** Can't detach/reattach to screen sessions.
+
+**Solution:**
+
+**Detach from screen:**
+1. Hold **Ctrl**
+2. Press **A** (while holding Ctrl)
+3. Release both keys
+4. Press **D**
+
+**⚠️ Important:** 
+- Don't press Ctrl+D (that closes the terminal)
+- Use Ctrl+A, then D (two separate key presses)
+
+**Reattach to screen:**
+```bash
+# List all screen sessions
+screen -ls
+
+# Reattach to session
+screen -r scan-session
+
+# If session is attached elsewhere, force reattach
+screen -dr scan-session
+```
+
+---
+
+### 💡 Still having issues?
+
+**Check these:**
+1. ✅ All [Prerequisites](#prerequisites) are met
+2. ✅ [Installation & Setup](#installation--setup) completed successfully
+3. ✅ Environment variables are set (`echo $PROXY`, `echo $CALLBACK_URL`)
+4. ✅ Virtual environment is activated (see `(venv)` in prompt)
+5. ✅ You're in the React2Shell directory (`pwd` should show `/root/React2Shell`)
+
+**Get more help:**
+- Review the [Command Reference](#command-reference) section
+- Check scan output for specific error messages
+- Verify all tools are installed: `python3 --version`, `go version`, `subfinder -version`
 
 ---
 
