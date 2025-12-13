@@ -744,10 +744,7 @@ def main():
 ║  🎯 RCE Payloads  │  🔍 OS Fingerprint  │  🛡️ WAF Bypass  │  🔓 Auth  ║
 ╚══════════════════════════════════════════════════════════════════════╝
     """)
-    
-    print("[!] THREAT ALERT: Active exploitation by APT groups")
-    print("[!] Chinese threat actors exploiting since Dec 3, 2025")
-    
+
     if single_target_mode:
         print(f"[SINGLE TARGET MODE] Testing: {args.url}")
     

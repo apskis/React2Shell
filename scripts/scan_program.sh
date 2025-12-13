@@ -354,9 +354,12 @@ fi
 # Only show banner and config if not in quiet mode
 if [[ "$QUIET_MODE" != "true" ]]; then
     echo -e "${CYAN}"
-    echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║     Attack Surface Scanner v2.26.0 - Enhanced Fingerprinting    ║"
-    echo "╚═══════════════════════════════════════════════════════════════╝"
+    echo "╔══════════════════════════════════════════════════════════════════════╗"
+    echo "║                    React2Shell Scanner v2.30.0                       ║"
+    echo "║                      CVE-2025-55182 Detector                         ║"
+    echo "╠══════════════════════════════════════════════════════════════════════╣"
+    echo "║  🎯 RCE Payloads  │  🔍 OS Fingerprint  │  🛡️ WAF Bypass  │  🔓 Auth  ║"
+    echo "╚══════════════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
     echo ""
 
@@ -392,7 +395,6 @@ if [[ "$QUIET_MODE" != "true" ]]; then
     else
         echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
     fi
-    echo -e "${RED}[!] Active APT exploitation ongoing (Dec 2025)${NC}"
     echo ""
 else
     # In quiet mode, still need to set DOMAIN_COUNT for later use

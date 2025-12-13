@@ -23,10 +23,12 @@ NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 # Print banner
 print_banner() {
     echo -e "${CYAN}"
-    echo "╔═══════════════════════════════════════════════════════════════╗"
-    echo "║        Fast React2Shell Scanner v2.29.0 - Modular Refactored   ║"
-    echo "║   RCE Payloads • OS Fingerprint • WAF Bypass • Callbacks      ║"
-    echo "╚═══════════════════════════════════════════════════════════════╝"
+    echo "╔══════════════════════════════════════════════════════════════════════╗"
+    echo "║                    React2Shell Scanner v2.30.0                       ║"
+    echo "║                      CVE-2025-55182 Detector                         ║"
+    echo "╠══════════════════════════════════════════════════════════════════════╣"
+    echo "║  🎯 RCE Payloads  │  🔍 OS Fingerprint  │  🛡️ WAF Bypass  │  🔓 Auth  ║"
+    echo "╚══════════════════════════════════════════════════════════════════════╝"
     echo -e "${NC}"
 }
 
