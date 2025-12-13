@@ -256,7 +256,11 @@ Environment Variables:
                        help='Safe mode: disable ALL active testing')
     parser.add_argument('--waf-junk-size', type=int, default=128,
                        help='WAF bypass junk data size in KB (default: 128)')
-    
+
+    # Report generation
+    parser.add_argument('--report-dir',
+                       help='Directory to save markdown reports (scan_report.md, linux_hosts.md, etc.)')
+
     return parser
 
 
@@ -264,7 +268,7 @@ def save_results(results, output_format='json', output_file=None):
     """Save scan results to file"""
     if not output_file:
         return
-    
+
     try:
         if output_format == 'json':
             with open(output_file, 'w', encoding='utf-8') as f:
@@ -278,10 +282,420 @@ def save_results(results, output_format='json', output_file=None):
                     f.write(f"Score: {result.get('confidence_score', 0)}\n")
                     f.write("-" * 60 + "\n")
         # CSV format can be added later
-        
+
         print(f"[+] Results saved to: {output_file}")
     except Exception as e:
         print(f"[!] Error saving results: {str(e)}")
+
+
+def generate_scan_report_markdown(
+    results: list,
+    stats: dict,
+    duration: float,
+    nvd_results: dict,
+    output_dir: str,
+    scan_time: datetime
+) -> str:
+    """
+    Generate a comprehensive markdown report of the scan.
+
+    Args:
+        results: List of scan results
+        stats: Scanner statistics
+        duration: Scan duration in seconds
+        nvd_results: NVD CVE correlation results
+        output_dir: Directory to save the report
+        scan_time: Timestamp of the scan
+
+    Returns:
+        Path to the generated report file
+    """
+    # Prepare data
+    vulnerable = [r for r in results if r.get('vulnerable')]
+    high_confidence = [r for r in vulnerable if r.get('confidence') == 'high']
+    medium_confidence = [r for r in vulnerable if r.get('confidence') == 'medium']
+    low_confidence = [r for r in vulnerable if r.get('confidence') == 'low']
+    rce_confirmed = [r for r in results if r.get('rce_confirmed')]
+    errors = [r for r in results if r.get('error')]
+
+    unique_vulnerable, duplicate_count = deduplicate_by_hostname(results)
+    unique_high = [r for r in unique_vulnerable if r.get('confidence') == 'high']
+    unique_medium = [r for r in unique_vulnerable if r.get('confidence') == 'medium']
+
+    # CVE mapping for vulnerable versions
+    version_cve_map = {
+        '19.0.0': 'CVE-2025-55182',
+        '19.1.0': 'CVE-2025-55182',
+        '19.1.1': 'CVE-2025-55182',
+        '19.2.0': 'CVE-2025-55182',
+    }
+
+    report_lines = []
+    report_lines.append(f"# React2Shell Scan Report")
+    report_lines.append(f"")
+    report_lines.append(f"**Scan Date:** {scan_time.strftime('%Y-%m-%d %H:%M:%S')}")
+    report_lines.append(f"**Scanner Version:** {VERSION}")
+    report_lines.append(f"**CVE Target:** CVE-2025-55182 (React Server Components RCE)")
+    report_lines.append(f"")
+    report_lines.append(f"---")
+    report_lines.append(f"")
+
+    # RCE Confirmed Section
+    if rce_confirmed:
+        report_lines.append(f"## 🚨 RCE CONFIRMED - CRITICAL")
+        report_lines.append(f"")
+        report_lines.append(f"**{len(rce_confirmed)} target(s) with confirmed remote code execution!**")
+        report_lines.append(f"")
+        report_lines.append(f"| Target | Endpoint | Payload |")
+        report_lines.append(f"|--------|----------|---------|")
+        for r in rce_confirmed:
+            url = r.get('url', 'N/A')
+            endpoint = r.get('rce_test', {}).get('successful_endpoint', 'N/A')
+            payload = r.get('rce_test', {}).get('payload_used', 'N/A')
+            report_lines.append(f"| {url} | {endpoint} | {payload} |")
+        report_lines.append(f"")
+        report_lines.append(f"---")
+        report_lines.append(f"")
+
+    # Scan Statistics
+    report_lines.append(f"## 📊 Scan Statistics")
+    report_lines.append(f"")
+    report_lines.append(f"| Metric | Value |")
+    report_lines.append(f"|--------|-------|")
+    report_lines.append(f"| Total Targets Scanned | {len(results)} |")
+    report_lines.append(f"| Scan Duration | {duration:.1f} seconds |")
+    if results:
+        report_lines.append(f"| Average per Target | {duration/len(results):.2f}s |")
+    report_lines.append(f"| Total HTTP Requests | {stats.get('requests', 0)} |")
+
+    cache_hits = stats.get('cache_hits', 0)
+    total_requests = stats.get('requests', 0)
+    if total_requests > 0:
+        cache_rate = (cache_hits / total_requests) * 100
+        report_lines.append(f"| Cache Hit Rate | {cache_rate:.1f}% ({cache_hits} hits) |")
+
+    skipped_dead = stats.get('skipped_dead', 0)
+    skipped_internal = stats.get('skipped_internal', 0)
+    proxy_blocked = stats.get('proxy_blocked', 0)
+    if skipped_dead or skipped_internal:
+        report_lines.append(f"| Skipped (dead/internal) | {skipped_dead + skipped_internal} |")
+    if proxy_blocked:
+        report_lines.append(f"| Proxy Blocked | {proxy_blocked} |")
+    report_lines.append(f"")
+
+    # Vulnerability Summary
+    report_lines.append(f"## 🎯 Vulnerability Summary")
+    report_lines.append(f"")
+    report_lines.append(f"| Category | Count |")
+    report_lines.append(f"|----------|-------|")
+    report_lines.append(f"| Vulnerable Targets | {len(vulnerable)} ({len(unique_vulnerable)} unique hosts) |")
+    if duplicate_count > 0:
+        report_lines.append(f"| Duplicates (same host) | {duplicate_count} |")
+    report_lines.append(f"| High Confidence | {len(unique_high)} |")
+    report_lines.append(f"| Medium Confidence | {len(unique_medium)} |")
+    report_lines.append(f"| Low Confidence | {len(low_confidence)} |")
+    report_lines.append(f"")
+
+    # OS Fingerprinting Stats
+    os_counts = stats.get('os_counts', {})
+    os_versions = stats.get('os_versions', {})
+    if any(os_counts.values()):
+        report_lines.append(f"## 🖥️ OS Fingerprinting")
+        report_lines.append(f"")
+        report_lines.append(f"### By Type")
+        report_lines.append(f"")
+        report_lines.append(f"| OS Type | Count |")
+        report_lines.append(f"|---------|-------|")
+        for os_name, count in os_counts.items():
+            if count > 0:
+                report_lines.append(f"| {os_name.capitalize()} | {count} |")
+        report_lines.append(f"")
+
+        if os_versions:
+            report_lines.append(f"### By Version")
+            report_lines.append(f"")
+            report_lines.append(f"| Version | Count |")
+            report_lines.append(f"|---------|-------|")
+            for version, count in sorted(os_versions.items(), key=lambda x: -x[1]):
+                report_lines.append(f"| {version} | {count} |")
+            report_lines.append(f"")
+
+    # React Versions & CVEs
+    react_versions = stats.get('react_versions', {})
+    if react_versions:
+        report_lines.append(f"## ⚛️ React Versions Detected")
+        report_lines.append(f"")
+        report_lines.append(f"| Version | Count | CVE |")
+        report_lines.append(f"|---------|-------|-----|")
+        for version, count in sorted(react_versions.items()):
+            ver_match = re.search(r'19\.\d+\.\d+', version)
+            ver_num = ver_match.group(0) if ver_match else version
+            cve = version_cve_map.get(ver_num, '-')
+            report_lines.append(f"| {ver_num} | {count} | {cve} |")
+        report_lines.append(f"")
+
+    # Frameworks Detected
+    frameworks = stats.get('frameworks_detected', {})
+    if frameworks:
+        report_lines.append(f"## 📦 Frameworks Detected")
+        report_lines.append(f"")
+        report_lines.append(f"| Framework | Count |")
+        report_lines.append(f"|-----------|-------|")
+        for framework, count in sorted(frameworks.items()):
+            report_lines.append(f"| {framework} | {count} |")
+        report_lines.append(f"")
+
+    # Auth Bypass Stats
+    auth_attempts = stats.get('auth_bypass_attempts', 0)
+    auth_successes = stats.get('auth_bypass_successes', 0)
+    auth_blocks = stats.get('auth_bypass_blocks', 0)
+    if auth_attempts > 0:
+        report_lines.append(f"## 🔓 Auth Bypass Testing")
+        report_lines.append(f"")
+        report_lines.append(f"| Metric | Value |")
+        report_lines.append(f"|--------|-------|")
+        report_lines.append(f"| Total Attempts | {auth_attempts} |")
+        report_lines.append(f"| Successful Bypasses | {auth_successes} |")
+        report_lines.append(f"| Blocked (401/403) | {auth_blocks} |")
+        report_lines.append(f"")
+
+    # WAF Bypass Stats
+    waf_blocks = stats.get('waf_bypass_blocks', 0)
+    if waf_blocks > 0:
+        report_lines.append(f"## 🛡️ WAF Encounters")
+        report_lines.append(f"")
+        report_lines.append(f"| Metric | Value |")
+        report_lines.append(f"|--------|-------|")
+        report_lines.append(f"| WAF Blocks | {waf_blocks} |")
+        report_lines.append(f"")
+
+    # NVD CVE Results
+    if nvd_results:
+        total_cves = (
+            sum(len(t['cves']) for t in nvd_results.get('os_cves', [])) +
+            sum(len(t['cves']) for t in nvd_results.get('react_cves', [])) +
+            sum(len(t['cves']) for t in nvd_results.get('framework_cves', []))
+        )
+        if total_cves > 0:
+            report_lines.append(f"## 🔒 NVD CVE Correlation")
+            report_lines.append(f"")
+            report_lines.append(f"**Total CVEs Found:** {total_cves}")
+            report_lines.append(f"")
+
+            # OS CVEs
+            if nvd_results.get('os_cves'):
+                report_lines.append(f"### OS/Server CVEs")
+                report_lines.append(f"")
+                for entry in nvd_results['os_cves']:
+                    report_lines.append(f"#### {entry['technology']}")
+                    report_lines.append(f"")
+                    report_lines.append(f"| CVE ID | Severity | CVSS | Description |")
+                    report_lines.append(f"|--------|----------|------|-------------|")
+                    for cve in entry['cves'][:5]:
+                        severity = cve.get('severity', 'UNKNOWN')
+                        cvss = cve.get('cvss', 'N/A')
+                        desc = cve.get('description', '')[:80].replace('|', '\\|')
+                        report_lines.append(f"| {cve['id']} | {severity} | {cvss} | {desc}... |")
+                    report_lines.append(f"")
+
+            # React/Next.js CVEs
+            if nvd_results.get('react_cves'):
+                report_lines.append(f"### React/Next.js CVEs")
+                report_lines.append(f"")
+                for entry in nvd_results['react_cves']:
+                    report_lines.append(f"#### {entry['technology']}")
+                    report_lines.append(f"")
+                    report_lines.append(f"| CVE ID | Severity | CVSS | Description |")
+                    report_lines.append(f"|--------|----------|------|-------------|")
+                    for cve in entry['cves'][:5]:
+                        severity = cve.get('severity', 'UNKNOWN')
+                        cvss = cve.get('cvss', 'N/A')
+                        desc = cve.get('description', '')[:80].replace('|', '\\|')
+                        report_lines.append(f"| {cve['id']} | {severity} | {cvss} | {desc}... |")
+                    report_lines.append(f"")
+
+            # Framework CVEs
+            if nvd_results.get('framework_cves'):
+                report_lines.append(f"### Framework CVEs")
+                report_lines.append(f"")
+                for entry in nvd_results['framework_cves']:
+                    report_lines.append(f"#### {entry['technology']}")
+                    report_lines.append(f"")
+                    report_lines.append(f"| CVE ID | Severity | CVSS | Description |")
+                    report_lines.append(f"|--------|----------|------|-------------|")
+                    for cve in entry['cves'][:5]:
+                        severity = cve.get('severity', 'UNKNOWN')
+                        cvss = cve.get('cvss', 'N/A')
+                        desc = cve.get('description', '')[:80].replace('|', '\\|')
+                        report_lines.append(f"| {cve['id']} | {severity} | {cvss} | {desc}... |")
+                    report_lines.append(f"")
+
+    # Errors
+    if errors:
+        report_lines.append(f"## ⚠️ Errors")
+        report_lines.append(f"")
+        report_lines.append(f"**Failed/Timeout:** {len(errors)}")
+        report_lines.append(f"")
+
+    # Vulnerable Targets List
+    if unique_vulnerable:
+        report_lines.append(f"## 📋 Vulnerable Targets")
+        report_lines.append(f"")
+        report_lines.append(f"| URL | Confidence | Score | OS | React Version |")
+        report_lines.append(f"|-----|------------|-------|----|--------------| ")
+        for r in unique_vulnerable:
+            url = r.get('url', 'N/A')
+            confidence = r.get('confidence', 'N/A')
+            score = r.get('confidence_score', 0)
+            os_info = r.get('os_info', {})
+            os_version = os_info.get('version', os_info.get('type', 'Unknown'))
+            react_ver = r.get('findings', {}).get('react_version', 'N/A')
+            report_lines.append(f"| {url} | {confidence} | {score} | {os_version} | {react_ver} |")
+        report_lines.append(f"")
+
+    # Write report
+    os.makedirs(output_dir, exist_ok=True)
+    report_path = os.path.join(output_dir, 'scan_report.md')
+    with open(report_path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(report_lines))
+
+    return report_path
+
+
+def generate_os_host_files(results: list, output_dir: str) -> dict:
+    """
+    Generate OS-specific host markdown files.
+
+    Args:
+        results: List of scan results
+        output_dir: Directory to save the host files
+
+    Returns:
+        Dictionary with paths to generated files
+    """
+    # Categorize hosts by OS
+    linux_hosts = []
+    windows_hosts = []
+    other_hosts = []
+
+    for r in results:
+        os_info = r.get('os_info', {})
+        os_type = os_info.get('type', 'unknown')
+        os_version = os_info.get('version', 'Unknown')
+
+        host_entry = {
+            'url': r.get('url', 'N/A'),
+            'os_type': os_type,
+            'os_version': os_version,
+            'vulnerable': r.get('vulnerable', False),
+            'confidence': r.get('confidence', 'none'),
+            'confidence_score': r.get('confidence_score', 0),
+            'react_version': r.get('findings', {}).get('react_version', 'N/A'),
+            'framework': r.get('findings', {}).get('framework', 'N/A'),
+            'rce_confirmed': r.get('rce_confirmed', False),
+        }
+
+        if os_type == 'linux':
+            linux_hosts.append(host_entry)
+        elif os_type == 'windows':
+            windows_hosts.append(host_entry)
+        else:
+            other_hosts.append(host_entry)
+
+    os.makedirs(output_dir, exist_ok=True)
+    generated_files = {}
+
+    # Generate Linux hosts file
+    if linux_hosts:
+        linux_path = os.path.join(output_dir, 'linux_hosts.md')
+        with open(linux_path, 'w', encoding='utf-8') as f:
+            f.write("# Linux Hosts\n\n")
+            f.write(f"**Total Hosts:** {len(linux_hosts)}\n")
+            f.write(f"**Vulnerable:** {sum(1 for h in linux_hosts if h['vulnerable'])}\n\n")
+
+            # Group by version
+            versions = {}
+            for h in linux_hosts:
+                v = h['os_version']
+                if v not in versions:
+                    versions[v] = []
+                versions[v].append(h)
+
+            for version in sorted(versions.keys()):
+                hosts = versions[version]
+                f.write(f"## {version}\n\n")
+                f.write(f"**Count:** {len(hosts)}\n\n")
+                f.write("| URL | Vulnerable | Confidence | React Version | RCE Confirmed |\n")
+                f.write("|-----|------------|------------|---------------|---------------|\n")
+                for h in hosts:
+                    vuln = '✅' if h['vulnerable'] else '❌'
+                    rce = '🚨' if h['rce_confirmed'] else '-'
+                    f.write(f"| {h['url']} | {vuln} | {h['confidence']} | {h['react_version']} | {rce} |\n")
+                f.write("\n")
+
+        generated_files['linux'] = linux_path
+
+    # Generate Windows hosts file
+    if windows_hosts:
+        windows_path = os.path.join(output_dir, 'windows_hosts.md')
+        with open(windows_path, 'w', encoding='utf-8') as f:
+            f.write("# Windows Hosts\n\n")
+            f.write(f"**Total Hosts:** {len(windows_hosts)}\n")
+            f.write(f"**Vulnerable:** {sum(1 for h in windows_hosts if h['vulnerable'])}\n\n")
+
+            # Group by version
+            versions = {}
+            for h in windows_hosts:
+                v = h['os_version']
+                if v not in versions:
+                    versions[v] = []
+                versions[v].append(h)
+
+            for version in sorted(versions.keys()):
+                hosts = versions[version]
+                f.write(f"## {version}\n\n")
+                f.write(f"**Count:** {len(hosts)}\n\n")
+                f.write("| URL | Vulnerable | Confidence | React Version | RCE Confirmed |\n")
+                f.write("|-----|------------|------------|---------------|---------------|\n")
+                for h in hosts:
+                    vuln = '✅' if h['vulnerable'] else '❌'
+                    rce = '🚨' if h['rce_confirmed'] else '-'
+                    f.write(f"| {h['url']} | {vuln} | {h['confidence']} | {h['react_version']} | {rce} |\n")
+                f.write("\n")
+
+        generated_files['windows'] = windows_path
+
+    # Generate Other hosts file
+    if other_hosts:
+        other_path = os.path.join(output_dir, 'other_hosts.md')
+        with open(other_path, 'w', encoding='utf-8') as f:
+            f.write("# Other/Unknown OS Hosts\n\n")
+            f.write(f"**Total Hosts:** {len(other_hosts)}\n")
+            f.write(f"**Vulnerable:** {sum(1 for h in other_hosts if h['vulnerable'])}\n\n")
+
+            # Group by version/type
+            versions = {}
+            for h in other_hosts:
+                v = h['os_version'] if h['os_version'] != 'Unknown' else h['os_type']
+                if v not in versions:
+                    versions[v] = []
+                versions[v].append(h)
+
+            for version in sorted(versions.keys()):
+                hosts = versions[version]
+                f.write(f"## {version}\n\n")
+                f.write(f"**Count:** {len(hosts)}\n\n")
+                f.write("| URL | Vulnerable | Confidence | React Version | RCE Confirmed |\n")
+                f.write("|-----|------------|------------|---------------|---------------|\n")
+                for h in hosts:
+                    vuln = '✅' if h['vulnerable'] else '❌'
+                    rce = '🚨' if h['rce_confirmed'] else '-'
+                    f.write(f"| {h['url']} | {vuln} | {h['confidence']} | {h['react_version']} | {rce} |\n")
+                f.write("\n")
+
+        generated_files['other'] = other_path
+
+    return generated_files
 
 
 def main():
@@ -653,11 +1067,33 @@ def main():
         print(f"  Failed/Timeout:          {len(errors)}")
 
     print("\n" + "═" * 70)
-    
+
     # Save results
     if args.output:
         save_results(results, args.format, args.output)
-    
+
+    # Generate markdown reports
+    if args.report_dir:
+        print(f"\n[+] Generating markdown reports...")
+
+        # Generate main scan report
+        report_path = generate_scan_report_markdown(
+            results=results,
+            stats=stats,
+            duration=duration,
+            nvd_results=nvd_results,
+            output_dir=args.report_dir,
+            scan_time=start_time
+        )
+        print(f"[+] Scan report: {report_path}")
+
+        # Generate OS-specific host files
+        os_files = generate_os_host_files(results, args.report_dir)
+        for os_type, filepath in os_files.items():
+            print(f"[+] {os_type.capitalize()} hosts: {filepath}")
+
+        print(f"[+] All reports saved to: {args.report_dir}/")
+
     # Cleanup
     if temp_file:
         try:
