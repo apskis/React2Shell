@@ -6,9 +6,11 @@
 
 ---
 
-## Status: Partially Addressed
+## Status: Mostly Addressed
 
-The following issues have been **FIXED** in commit `2916cff`:
+The following issues have been **FIXED**:
+
+**Commit `2916cff`:**
 - ✅ Auth bypass feature implemented
 - ✅ Silent exception handling (now logs in verbose mode)
 - ✅ Error message truncation (increased to 500 chars)
@@ -16,6 +18,13 @@ The following issues have been **FIXED** in commit `2916cff`:
 - ✅ File size limit when reading targets (100k max)
 - ✅ Per-target scan timeout (6x request timeout)
 - ✅ Vulnerability deduplication by hostname
+
+**Latest commit:**
+- ✅ **NVD CVE Correlation now FULLY INTEGRATED** - When NVD_API_KEY is set:
+  - Queries NVD for detected OS versions (Windows Server, Ubuntu, Debian, CentOS)
+  - Queries NVD for detected React/Next.js versions
+  - Queries NVD for detected frameworks (Next.js, React Router, Vite, RedwoodJS, Waku, Parcel)
+  - Displays CVE results in scan summary with severity and CVSS scores
 
 **Remaining issues** (SSL verification, API key enforcement) require further discussion.
 

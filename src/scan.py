@@ -23,9 +23,102 @@ from src.scanner import ReactScanner, ProxyManager
 from src.utils.network import get_public_ip, get_local_ip
 from src.utils.validators import mask_credentials, mask_api_key
 from src.utils.logger import LogWriter
+from src.cve.correlator import CVECorrelator
 
 
 VERSION = "v2.29.0"
+
+
+def query_nvd_for_technologies(correlator: CVECorrelator, stats: dict, verbose: bool = False) -> dict:
+    """
+    Query NVD for CVEs related to detected technologies.
+
+    Args:
+        correlator: CVECorrelator instance
+        stats: Scanner stats dictionary
+        verbose: Enable verbose output
+
+    Returns:
+        Dictionary with CVE results for each technology type
+    """
+    nvd_results = {
+        'os_cves': [],
+        'react_cves': [],
+        'framework_cves': [],
+        'total_queries': 0
+    }
+
+    # Query for OS versions
+    os_versions = stats.get('os_versions', {})
+    for os_version, count in os_versions.items():
+        if verbose:
+            print(f"[NVD] Querying for: {os_version}")
+
+        # Determine OS type from version string
+        os_type = 'linux'
+        if 'Windows' in os_version:
+            os_type = 'windows'
+
+        os_info = {'version': os_version}
+        cves = correlator.query_nvd_for_os(os_type, os_info)
+        nvd_results['total_queries'] += 1
+
+        if cves:
+            nvd_results['os_cves'].extend([{
+                'technology': os_version,
+                'count': count,
+                'cves': cves[:5]  # Limit to top 5 per technology
+            }])
+
+    # Query for React versions
+    react_versions = stats.get('react_versions', {})
+    for version_str, count in react_versions.items():
+        # Extract version number
+        ver_match = re.search(r'(\d+\.\d+\.\d+)', version_str)
+        if ver_match:
+            version = ver_match.group(1)
+            if verbose:
+                print(f"[NVD] Querying for: React {version}")
+
+            # Create mock scan result for enrich_with_nvd
+            mock_result = {'findings': {'react_version': version}}
+            cves = correlator.enrich_with_nvd(mock_result)
+            nvd_results['total_queries'] += 1
+
+            if cves:
+                nvd_results['react_cves'].extend([{
+                    'technology': f'React {version}',
+                    'count': count,
+                    'cves': cves[:5]
+                }])
+
+    # Query for frameworks
+    frameworks = stats.get('frameworks_detected', {})
+    framework_keywords = {
+        'Next.js': 'Next.js',
+        'React Router RSC': 'React Router',
+        'Vite RSC Plugin': 'Vite',
+        'RedwoodSDK': 'RedwoodJS',
+        'Waku': 'Waku framework',
+        'Parcel RSC Plugin': 'Parcel',
+    }
+
+    for framework, count in frameworks.items():
+        keyword = framework_keywords.get(framework, framework)
+        if verbose:
+            print(f"[NVD] Querying for: {keyword}")
+
+        cves = correlator.nvd_client.query(keyword, max_results=5)
+        nvd_results['total_queries'] += 1
+
+        if cves:
+            nvd_results['framework_cves'].extend([{
+                'technology': framework,
+                'count': count,
+                'cves': cves[:5]
+            }])
+
+    return nvd_results
 
 
 def deduplicate_by_hostname(results: list) -> tuple:
@@ -381,6 +474,14 @@ def main():
 
     stats = scanner.get_stats()
 
+    # Query NVD for detected technologies if API key is available
+    nvd_results = None
+    if enable_cve_correlation and nvd_api_key:
+        print("\n[+] Querying NVD for detected technologies...")
+        correlator = CVECorrelator(api_key=nvd_api_key)
+        nvd_results = query_nvd_for_technologies(correlator, stats, verbose=args.verbose)
+        print(f"[+] NVD queries completed: {nvd_results.get('total_queries', 0)} queries")
+
     print("\n" + "═" * 70)
     print("                         SCAN SUMMARY")
     print("═" * 70)
@@ -493,6 +594,57 @@ def main():
         print(f"\n🛡️ WAF ENCOUNTERS")
         print("─" * 50)
         print(f"  WAF Blocks:              {waf_blocks}")
+
+    # NVD CVE Results
+    if nvd_results:
+        total_cves = (
+            sum(len(t['cves']) for t in nvd_results.get('os_cves', [])) +
+            sum(len(t['cves']) for t in nvd_results.get('react_cves', [])) +
+            sum(len(t['cves']) for t in nvd_results.get('framework_cves', []))
+        )
+        if total_cves > 0:
+            print(f"\n🔒 NVD CVE CORRELATION")
+            print("─" * 50)
+            print(f"  Total CVEs Found:        {total_cves}")
+
+            # OS CVEs
+            if nvd_results.get('os_cves'):
+                print(f"\n  OS/Server CVEs:")
+                for entry in nvd_results['os_cves']:
+                    print(f"    {entry['technology']}:")
+                    for cve in entry['cves'][:3]:  # Top 3 per technology
+                        severity = cve.get('severity', 'UNKNOWN')
+                        cvss = cve.get('cvss', 'N/A')
+                        desc = cve.get('description', '')[:60]
+                        print(f"      • {cve['id']} [{severity}] CVSS:{cvss}")
+                        if desc:
+                            print(f"        {desc}...")
+
+            # React/Next.js CVEs
+            if nvd_results.get('react_cves'):
+                print(f"\n  React/Next.js CVEs:")
+                for entry in nvd_results['react_cves']:
+                    print(f"    {entry['technology']}:")
+                    for cve in entry['cves'][:3]:
+                        severity = cve.get('severity', 'UNKNOWN')
+                        cvss = cve.get('cvss', 'N/A')
+                        desc = cve.get('description', '')[:60]
+                        print(f"      • {cve['id']} [{severity}] CVSS:{cvss}")
+                        if desc:
+                            print(f"        {desc}...")
+
+            # Framework CVEs
+            if nvd_results.get('framework_cves'):
+                print(f"\n  Framework CVEs:")
+                for entry in nvd_results['framework_cves']:
+                    print(f"    {entry['technology']}:")
+                    for cve in entry['cves'][:3]:
+                        severity = cve.get('severity', 'UNKNOWN')
+                        cvss = cve.get('cvss', 'N/A')
+                        desc = cve.get('description', '')[:60]
+                        print(f"      • {cve['id']} [{severity}] CVSS:{cvss}")
+                        if desc:
+                            print(f"        {desc}...")
 
     # Errors
     if errors:
