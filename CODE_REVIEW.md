@@ -6,6 +6,21 @@
 
 ---
 
+## Status: Partially Addressed
+
+The following issues have been **FIXED** in commit `2916cff`:
+- ✅ Auth bypass feature implemented
+- ✅ Silent exception handling (now logs in verbose mode)
+- ✅ Error message truncation (increased to 500 chars)
+- ✅ Cache TTL added (5 minute default)
+- ✅ File size limit when reading targets (100k max)
+- ✅ Per-target scan timeout (6x request timeout)
+- ✅ Vulnerability deduplication by hostname
+
+**Remaining issues** (SSL verification, API key enforcement) require further discussion.
+
+---
+
 ## Executive Summary
 
 React2Shell is a well-architected security scanning tool for detecting CVE-2025-55182 (React Server Components RCE vulnerability). The codebase demonstrates good practices including modular design, thread safety, and credential masking. However, there are several areas requiring attention before production deployment.
