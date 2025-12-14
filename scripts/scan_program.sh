@@ -769,9 +769,18 @@ fi
 echo -e "${CYAN}═══════════════════════════════════════════════════════════════${NC}"
 echo ""
 echo -e "Output files:"
-echo -e "  • Subdomains:  ${YELLOW}$SUBS_FILE${NC}"
-echo -e "  • Tech detect: ${YELLOW}$HTTPX_JSON${NC}"
-echo -e "  • React sites: ${YELLOW}$REACT_FILE${NC}"
+# Only show subdomains/httpx files if they were created/updated in this run
+if [[ -z "$USE_CACHED_REACT" ]]; then
+    if [[ -z "$USE_CACHED_SUBS" ]]; then
+        echo -e "  • Subdomains:  ${YELLOW}$SUBS_FILE${NC}"
+    else
+        echo -e "  • Subdomains:  ${YELLOW}$SUBS_FILE${NC} (cached)"
+    fi
+    echo -e "  • Tech detect: ${YELLOW}$HTTPX_JSON${NC}"
+    echo -e "  • React sites: ${YELLOW}$REACT_FILE${NC}"
+else
+    echo -e "  • React sites: ${YELLOW}$REACT_FILE${NC} (cached)"
+fi
 echo -e "  • Results:     ${YELLOW}$RESULTS_FILE${NC}"
 if [[ -f "$CVE_ENRICHED_FILE" ]]; then
     echo -e "  • CVE Report:  ${YELLOW}$CVE_ENRICHED_FILE${NC}"
