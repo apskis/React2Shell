@@ -3,7 +3,7 @@
 # fast_scan.sh - React2Shell Fast Scanner Wrapper
 # Simplified interface for attack surface scanning
 #
-# Version: v2.29.0 - AI-powered post-scan analysis with testing recommendations
+# Version: v2.30.0 - Fix re-scan feature parity (AI analysis, reports)
 #
 
 set -e
@@ -19,6 +19,7 @@ NC='\033[0m' # No Color
 PROXY_URL="${PROXY:-}"
 CALLBACK_URL_ENV="${CALLBACK_URL:-}"
 NVD_API_KEY_ENV="${NVD_API_KEY:-}"
+ANTHROPIC_API_KEY_ENV="${ANTHROPIC_API_KEY:-}"
 
 # Print banner
 print_banner() {
@@ -410,6 +411,18 @@ if [[ -n "$CALLBACK_URL_ENV" ]]; then
     echo -e "[*] Callback URL: ${YELLOW}$CALLBACK_URL_ENV${NC}"
 else
     echo -e "[*] Callback URL: ${YELLOW}not set${NC}"
+fi
+
+# Display Anthropic API key status
+if [[ -n "$ANTHROPIC_API_KEY_ENV" ]]; then
+    if [[ ${#ANTHROPIC_API_KEY_ENV} -le 8 ]]; then
+        MASKED_ANTHROPIC_KEY="****"
+    else
+        MASKED_ANTHROPIC_KEY="${ANTHROPIC_API_KEY_ENV:0:4}****${ANTHROPIC_API_KEY_ENV: -4}"
+    fi
+    echo -e "[*] Anthropic API key: ${GREEN}$MASKED_ANTHROPIC_KEY (AI analysis enabled)${NC}"
+else
+    echo -e "[*] Anthropic API key: ${YELLOW}not set (set ANTHROPIC_API_KEY for AI analysis)${NC}"
 fi
 
 echo ""
