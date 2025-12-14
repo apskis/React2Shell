@@ -34,18 +34,22 @@ print_banner() {
 
 # Print usage
 usage() {
-    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL] [OPTIONS]"
-    echo "       $0 OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [-p PROXY_URL] [OPTIONS]"
+    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [--fast|--smart|--thorough] [OPTIONS]"
+    echo "       $0 OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [OPTIONS]"
     echo ""
     echo "Arguments:"
     echo "  DOMAINS_FILE     Root domains file (one domain per line)"
     echo "  OUTPUT_PREFIX    Program/target name (e.g., 'google-ai')"
     echo "                   Creates folder: OUTPUT_PREFIX-scan/"
     echo ""
+    echo "AI Scan Modes (choose one):"
+    echo "  --fast           Static bypasses only, no AI (free, default)"
+    echo "  --smart          Static first, AI fallback when blocked (~\$1/1k targets)"
+    echo "  --thorough       Full AI assistance (~\$5-10/1k targets)"
+    echo ""
     echo "Output Structure:"
     echo "  Each scan creates a dedicated folder: {OUTPUT_PREFIX}-scan/"
     echo "  All output files are stored inside this folder."
-    echo "  This allows organizing multiple bug bounty programs in one repo."
     echo ""
     echo "Cache/Resume Options (skip discovery stages):"
     echo "  --use-subs [FILE]  Skip subfinder, use cached subdomains file"
@@ -60,7 +64,6 @@ usage() {
     echo "  -t, --threads N  Number of threads (default: 50)"
     echo "  -o, --output DIR Output directory (default: OUTPUT_PREFIX-scan)"
     echo "  -d, --depth N    Subdomain scanning depth (default: 1, max: 5)"
-    echo "                   1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -l, --log        Enable logging to file (saves all output)"
     echo "  --ca-cert FILE   Custom CA certificate for internal domains"
     echo "  --no-correlate   Disable CVE correlation (enabled by default)"
@@ -70,8 +73,9 @@ usage() {
     echo "  PROXY            Proxy URL (required)"
     echo "  CALLBACK_URL     Webhook URL for RCE verification (optional)"
     echo "  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)"
+    echo "  ANTHROPIC_API_KEY  API key for AI features (required for --smart/--thorough)"
     echo ""
-    echo "v2.25.0 Aggressive Mode Options (enabled by default):"
+    echo "Aggressive Mode Options (enabled by default):"
     echo "  --callback URL   Callback URL for RCE verification"
     echo "  --safe-mode      Disable active RCE testing (indicator-only)"
     echo "  --no-payload-test  Disable RCE payload testing"
@@ -129,6 +133,8 @@ CALLBACK_URL="${CALLBACK_URL_ENV}"
 SAFE_MODE=false
 NO_PAYLOAD_TEST=false
 NO_WAF_BYPASS=false
+# v2.31.0 AI Scan Modes
+SCAN_MODE="fast"  # Default mode (fast, smart, thorough)
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -236,6 +242,18 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-waf-bypass)
             NO_WAF_BYPASS=true
+            shift
+            ;;
+        --fast)
+            SCAN_MODE="fast"
+            shift
+            ;;
+        --smart)
+            SCAN_MODE="smart"
+            shift
+            ;;
+        --thorough)
+            SCAN_MODE="thorough"
             shift
             ;;
         -h|--help)
@@ -477,6 +495,22 @@ if [[ "$SAFE_MODE" == "true" ]]; then
 else
     echo -e "[*] Mode: ${RED}AGGRESSIVE (RCE payload testing)${NC}"
 fi
+
+# Add AI scan mode
+case "$SCAN_MODE" in
+    "fast")
+        SCAN_CMD+=(--fast)
+        echo -e "[*] AI Mode: ${GREEN}--fast${NC} (Static bypasses only, free)"
+        ;;
+    "smart")
+        SCAN_CMD+=(--smart)
+        echo -e "[*] AI Mode: ${YELLOW}--smart${NC} (Static first, AI fallback)"
+        ;;
+    "thorough")
+        SCAN_CMD+=(--thorough)
+        echo -e "[*] AI Mode: ${RED}--thorough${NC} (Full AI assistance)"
+        ;;
+esac
 
 if [[ "$NO_PAYLOAD_TEST" == "true" ]]; then
     SCAN_CMD+=(--no-payload-test)

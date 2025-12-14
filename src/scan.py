@@ -270,6 +270,15 @@ Environment Variables:
     parser.add_argument('--anthropic-api-key',
                        help='Anthropic API key for AI analysis (or set ANTHROPIC_API_KEY env var)')
 
+    # Scan Modes (--fast, --smart, --thorough)
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument('--fast', action='store_true',
+                           help='Fast mode: Static bypasses only, no AI (free, default)')
+    mode_group.add_argument('--smart', action='store_true',
+                           help='Smart mode: Static first, AI fallback when blocked (recommended, ~$1/1k targets)')
+    mode_group.add_argument('--thorough', action='store_true',
+                           help='Thorough mode: Full AI assistance (~$5-10/1k targets)')
+
     return parser
 
 
@@ -879,7 +888,15 @@ def main():
     enable_payload_test = not args.no_payload_test and not args.safe_mode
     enable_waf_bypass = not args.no_waf_bypass and not args.safe_mode
     enable_cve_correlation = not args.no_cve_correlation
-    
+
+    # Determine scan mode
+    if args.thorough:
+        scan_mode = 'thorough'
+    elif args.smart:
+        scan_mode = 'smart'
+    else:
+        scan_mode = 'fast'  # Default
+
     # Initialize scanner
     scanner = ReactScanner(
         timeout=args.timeout,
@@ -899,10 +916,12 @@ def main():
         safe_mode=args.safe_mode,
         enable_cve_correlation=enable_cve_correlation,
         researcher=args.researcher,
-        log_file=args.log_file
+        log_file=args.log_file,
+        mode=scan_mode
     )
     
     # Show settings
+    print(f"[+] Scan mode: {scan_mode}")
     print(f"[+] Bandwidth optimization: {'enabled' if not args.no_cache else 'disabled'}")
     print(f"[+] Skip internal domains: {'enabled' if skip_internal else 'disabled'}")
     print(f"[+] Auth bypass testing: {'enabled' if enable_auth_bypass else 'disabled'}")
@@ -1057,6 +1076,16 @@ def main():
         print(f"\n🛡️ WAF ENCOUNTERS")
         print("─" * 50)
         print(f"  WAF Blocks:              {waf_blocks}")
+
+    # AI Stats (if available)
+    ai_stats = stats.get('ai_stats')
+    if ai_stats:
+        print(f"\n🤖 AI ADVISOR STATS")
+        print("─" * 50)
+        print(f"  Scan Mode:               {stats.get('scan_mode', 'fast')}")
+        print(f"  AI API Calls:            {ai_stats.get('api_calls', 0)}")
+        print(f"  Successful Suggestions:  {ai_stats.get('successful_suggestions', 0)}")
+        print(f"  Estimated Cost:          {ai_stats.get('estimated_cost', '$0.00')}")
 
     # NVD CVE Results
     if nvd_results:

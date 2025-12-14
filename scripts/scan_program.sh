@@ -93,6 +93,8 @@ NO_PAYLOAD_TEST=false
 NO_WAF_BYPASS=false
 USE_CACHED_REACT=""
 QUIET_MODE=false
+# v2.31.0 AI Scan Modes
+SCAN_MODE="fast"
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -181,6 +183,18 @@ while [[ $# -gt 0 ]]; do
             ;;
         --quiet|--no-banner)
             QUIET_MODE=true
+            shift
+            ;;
+        --fast)
+            SCAN_MODE="fast"
+            shift
+            ;;
+        --smart)
+            SCAN_MODE="smart"
+            shift
+            ;;
+        --thorough)
+            SCAN_MODE="thorough"
             shift
             ;;
         -h|--help)
@@ -539,6 +553,21 @@ if [[ $REACT_COUNT -gt 0 ]]; then
     if [[ "$NO_WAF_BYPASS" == "true" ]]; then
         SCANNER_CMD+=(--no-waf-bypass)
     fi
+
+    # Add AI scan mode
+    case "$SCAN_MODE" in
+        "fast")
+            SCANNER_CMD+=(--fast)
+            ;;
+        "smart")
+            SCANNER_CMD+=(--smart)
+            echo -e "    ${YELLOW}AI Mode: --smart (Static first, AI fallback)${NC}"
+            ;;
+        "thorough")
+            SCANNER_CMD+=(--thorough)
+            echo -e "    ${RED}AI Mode: --thorough (Full AI assistance)${NC}"
+            ;;
+    esac
 
     # Run the scanner
     "${SCANNER_CMD[@]}"
