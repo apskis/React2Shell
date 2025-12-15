@@ -27,7 +27,7 @@ React2Shell/
 │       ├── cache.py      # Response caching
 │       └── trackers.py   # State tracking
 ├── scripts/              # Shell scripts
-│   ├── fast_scan.sh
+│   ├── scan.sh
 │   └── scan_program.sh
 ├── config/               # Configuration files
 ├── docs/                 # Documentation

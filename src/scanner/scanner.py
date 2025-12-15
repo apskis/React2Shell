@@ -1,5 +1,10 @@
 """
 Refactored ReactScanner class using modular components
+
+Supports three scan modes:
+- fast: Static bypasses only (free)
+- smart: Static first, AI fallback (recommended)
+- thorough: Full AI assistance
 """
 
 import os
@@ -16,6 +21,8 @@ from .payloads import PayloadTester
 from .os_fingerprint import OSFingerprinter
 from .proxy_manager import ProxyManager
 from .auth_bypass import generate_auth_bypass_attempts
+from .waf_bypasses import get_waf_bypasses, WAFBypassGenerator
+from .ai_advisor import AIAdvisor, ScanMode
 from ..utils.cache import ResponseCache
 from ..utils.trackers import DeadHostTracker
 from ..utils.logger import LogWriter
@@ -24,10 +31,15 @@ from ..utils.logger import LogWriter
 class ReactScanner:
     """
     Main scanner class for React2Shell vulnerability detection
-    
-    Refactored to use modular components for better maintainability
+
+    Refactored to use modular components for better maintainability.
+
+    Scan Modes:
+    - fast: Static bypasses only, no AI (free)
+    - smart: Static first, AI fallback when blocked (recommended)
+    - thorough: Full AI assistance for all features
     """
-    
+
     def __init__(
         self,
         timeout: int = 20,
@@ -47,11 +59,13 @@ class ReactScanner:
         safe_mode: bool = False,
         enable_cve_correlation: bool = True,
         researcher: Optional[str] = None,
-        log_file: Optional[str] = None
+        log_file: Optional[str] = None,
+        mode: str = 'fast',
+        notifier: Optional[Any] = None
     ):
         """
         Initialize ReactScanner with modular components
-        
+
         Args:
             timeout: Request timeout in seconds
             threads: Number of concurrent threads
@@ -71,6 +85,11 @@ class ReactScanner:
             enable_cve_correlation: Enable CVE correlation
             researcher: Bug bounty researcher handle
             log_file: Optional log file path
+            mode: Scan mode - 'fast', 'smart', or 'thorough'
+                  - fast: Static bypasses only (free)
+                  - smart: Static first, AI fallback (recommended)
+                  - thorough: Full AI assistance
+            notifier: Notifier instance for Discord/Slack alerts (optional)
         """
         self.timeout = timeout
         self.threads = threads
@@ -89,6 +108,22 @@ class ReactScanner:
         self.enable_cve_correlation = enable_cve_correlation
         self.callback_url = callback_url or os.environ.get('CALLBACK_URL')
         self.researcher = researcher
+        self.notifier = notifier
+
+        # Scan mode configuration (fast, smart, thorough)
+        self.mode = mode
+        self.mode_config = ScanMode.get_config(mode)
+
+        # Initialize AI Advisor (only active in smart/thorough modes)
+        self.ai_advisor = None
+        if mode in ['smart', 'thorough']:
+            self.ai_advisor = AIAdvisor(verbose=verbose)
+            if self.ai_advisor.is_available:
+                ScanMode.print_mode_info(mode)
+            else:
+                self.log(f"AI features requested but ANTHROPIC_API_KEY not set. Falling back to --fast mode.", "WARN")
+                self.mode = 'fast'
+                self.mode_config = ScanMode.get_config('fast')
         
         # Initialize logging
         self.log_writer = LogWriter(log_file) if log_file else None
@@ -128,7 +163,9 @@ class ReactScanner:
             self.payload_tester = PayloadTester(
                 callback_url=self.callback_url,
                 timeout=timeout,
-                researcher=researcher
+                researcher=researcher,
+                ai_advisor=self.ai_advisor,
+                mode_config=self.mode_config
             )
         
         # Initialize OS fingerprinter
@@ -283,6 +320,17 @@ class ReactScanner:
                 with self._request_count_lock:
                     self._rce_confirmed_targets.append(url)
 
+                # Send notification (Discord/Slack)
+                if self.notifier:
+                    self.notifier.notify_rce_confirmed(
+                        url=url,
+                        payload=rce_result.get('payload_used', 'unknown'),
+                        endpoint=rce_result.get('successful_endpoint', 'unknown'),
+                        os_type=os_type,
+                        waf_bypass=rce_result.get('waf_bypass_technique'),
+                        ai_generated=rce_result.get('ai_generated', False)
+                    )
+
                 return result
         
         # Step 1: Check headers and get initial response
@@ -290,13 +338,70 @@ class ReactScanner:
         if not response:
             result['assessment_reason'] = 'Unable to connect to target'
             return result
-        
+
         result['indicators'] = header_indicators
-        
+
         # Step 2: Check JavaScript bundles
         js_findings = self.detector.check_javascript_bundles(url, response)
         result['findings'] = js_findings
-        
+
+        # Step 2b: AI Tech Detection (when regex is uncertain)
+        # Only in smart/thorough modes when no clear React/RSC indicators found
+        ai_tech_analysis = None
+        if (self.mode_config.get('ai_tech_detect') and
+            self.ai_advisor and self.ai_advisor.is_available):
+
+            # Check if regex detection is uncertain
+            has_react_version = bool(js_findings.get('react_version'))
+            has_rsc_framework = bool(js_findings.get('rsc_frameworks'))
+            has_rsc_indicators = bool(js_findings.get('rsc_indicators'))
+
+            # In thorough mode, always use AI; in smart mode, only when uncertain
+            should_use_ai = (
+                self.mode_config.get('ai_all_tech') or  # thorough mode
+                (not has_react_version and not has_rsc_framework and not has_rsc_indicators)
+            )
+
+            if should_use_ai:
+                if self.verbose:
+                    self.log(f"[AI] Running tech stack analysis for {url}", "DEBUG")
+
+                # Get response headers and HTML for AI analysis
+                response_headers = dict(response.headers) if hasattr(response, 'headers') else {}
+                html_snippet = response.text[:2000] if hasattr(response, 'text') else ""
+
+                ai_tech_analysis = self.ai_advisor.analyze_tech_stack(
+                    target_url=url,
+                    response_headers=response_headers,
+                    html_snippet=html_snippet,
+                    js_snippet=js_findings.get('js_snippet', '')
+                )
+
+                if ai_tech_analysis:
+                    result['ai_tech_analysis'] = ai_tech_analysis
+
+                    # Merge AI findings into js_findings if more confident
+                    if ai_tech_analysis.get('confidence') in ['high', 'medium']:
+                        if ai_tech_analysis.get('react_version') and not has_react_version:
+                            js_findings['react_version'] = ai_tech_analysis['react_version']
+                            js_findings['react_version_source'] = 'ai'
+
+                        if ai_tech_analysis.get('framework') and not has_rsc_framework:
+                            js_findings['rsc_frameworks'] = [ai_tech_analysis['framework']]
+                            js_findings['framework_source'] = 'ai'
+
+                        if ai_tech_analysis.get('rsc_indicators'):
+                            existing = set(js_findings.get('rsc_indicators', []))
+                            existing.update(ai_tech_analysis['rsc_indicators'])
+                            js_findings['rsc_indicators'] = list(existing)
+
+                        if ai_tech_analysis.get('vulnerable_indicators'):
+                            js_findings['ai_vulnerable_indicators'] = ai_tech_analysis['vulnerable_indicators']
+
+                    if self.verbose:
+                        self.log(f"[AI] Tech analysis: {ai_tech_analysis.get('framework', 'unknown')} "
+                                f"(confidence: {ai_tech_analysis.get('confidence', 'unknown')})", "DEBUG")
+
         # Step 3: Check RSC endpoints
         endpoints = self.detector.check_rsc_endpoints(url)
 
@@ -402,6 +507,7 @@ class ReactScanner:
     def _test_auth_bypasses(self, url: str, endpoints: List[Dict[str, Any]]) -> Dict[str, Any]:
         """
         Test authentication bypass techniques on discovered endpoints.
+        Uses static bypasses first, then AI fallback if in smart/thorough mode.
 
         Args:
             url: Base URL
@@ -417,7 +523,9 @@ class ReactScanner:
             'total_attempts': 0,
             'successful_bypasses': [],
             'blocked_attempts': 0,
-            'endpoints_tested': []
+            'endpoints_tested': [],
+            'ai_attempts': 0,
+            'ai_successes': 0
         }
 
         parsed = urlparse(url)
@@ -434,13 +542,29 @@ class ReactScanner:
             # Generate auth bypass attempts
             bypass_attempts = generate_auth_bypass_attempts(base_url, endpoint)
 
-            # Test a subset of bypasses (limit to avoid overwhelming target)
+            # Track failed attempts for AI
+            failed_static_attempts = []
+            last_blocked_response = None
+            static_success = False
+
+            # STEP 1: Try ALL static bypasses first
             for desc, method, test_url, headers in bypass_attempts[:10]:
                 result['total_attempts'] += 1
                 with self._request_count_lock:
                     self._auth_bypass_attempts += 1
 
+                # Use smart user-agent if AI advisor available
+                if self.ai_advisor and self.ai_advisor.is_available:
+                    smart_ua = self.ai_advisor.get_smart_user_agent(url)
+                    if headers is None:
+                        headers = {}
+                    headers['User-Agent'] = smart_ua
+
                 try:
+                    # Add human-like delay if AI mode
+                    if self.ai_advisor and self.ai_advisor.is_available:
+                        self.ai_advisor.human_delay()
+
                     # Make the bypass request
                     response = self.http_client.make_request(
                         test_url,
@@ -459,19 +583,95 @@ class ReactScanner:
                                 result['successful_bypasses'].append({
                                     'technique': desc,
                                     'url': test_url,
-                                    'status_code': response.status_code
+                                    'status_code': response.status_code,
+                                    'source': 'static'
                                 })
                                 with self._request_count_lock:
                                     self._auth_bypass_successes += 1
                                 self.log(f"[AUTH BYPASS] Success: {desc} on {endpoint}", "FOUND")
+                                static_success = True
+                                break  # Found working bypass, stop trying
                         elif response.status_code in [401, 403]:
                             result['blocked_attempts'] += 1
                             with self._request_count_lock:
                                 self._auth_bypass_blocks += 1
+                            failed_static_attempts.append(desc)
+                            last_blocked_response = response
+                            # Mark user-agent as failed
+                            if self.ai_advisor and headers and 'User-Agent' in headers:
+                                self.ai_advisor.mark_user_agent_failed(url, headers['User-Agent'])
 
                 except Exception as e:
                     if self.verbose:
                         self.log(f"Auth bypass error ({desc}): {type(e).__name__}", "DEBUG")
+                    failed_static_attempts.append(desc)
+
+            # STEP 2: AI fallback (only if static failed and in smart/thorough mode)
+            if not static_success and self.mode_config.get('ai_bypass') and self.ai_advisor and self.ai_advisor.is_available:
+                if last_blocked_response and len(failed_static_attempts) >= 3:
+                    self.log(f"[AI] Static auth bypasses failed, trying AI suggestions for {endpoint}", "INFO")
+
+                    # Try up to 3 AI suggestions
+                    for ai_attempt in range(3):
+                        result['ai_attempts'] += 1
+
+                        suggestion = self.ai_advisor.suggest_bypass(
+                            block_type='auth',
+                            target_url=f"{base_url}{endpoint}",
+                            response_code=last_blocked_response.status_code,
+                            response_body=last_blocked_response.text[:500] if last_blocked_response.text else '',
+                            response_headers=dict(last_blocked_response.headers),
+                            failed_attempts=failed_static_attempts,
+                            waf_type=None
+                        )
+
+                        if not suggestion:
+                            break
+
+                        # Build request from AI suggestion
+                        ai_headers = suggestion.get('headers', {})
+                        ai_ua = suggestion.get('user_agent') or self.ai_advisor.get_smart_user_agent(url)
+                        ai_headers['User-Agent'] = ai_ua
+
+                        # Apply path modification if suggested
+                        ai_url = f"{base_url}{endpoint}"
+                        if suggestion.get('path_modification'):
+                            ai_url = f"{base_url}{suggestion['path_modification']}{endpoint}"
+
+                        try:
+                            self.ai_advisor.human_delay(after_block=True)
+
+                            response = self.http_client.make_request(
+                                ai_url,
+                                method='POST',
+                                use_cache=False
+                            )
+
+                            if response and response.status_code in [200, 201, 202]:
+                                content_type = response.headers.get('Content-Type', '')
+                                if ('application/x-next-rsc' in content_type or
+                                    'text/x-component' in content_type or
+                                    response.text and ('$' in response.text[:100] or 'React' in response.text[:500])):
+                                    result['successful_bypasses'].append({
+                                        'technique': f"AI: {suggestion.get('technique', 'unknown')}",
+                                        'url': ai_url,
+                                        'status_code': response.status_code,
+                                        'source': 'ai',
+                                        'reason': suggestion.get('reason', '')
+                                    })
+                                    result['ai_successes'] += 1
+                                    self.ai_advisor.log_success()
+                                    self.log(f"[AI AUTH BYPASS] Success: {suggestion.get('technique')} on {endpoint}", "FOUND")
+                                    break
+                            else:
+                                failed_static_attempts.append(f"AI: {suggestion.get('technique', 'unknown')}")
+                                if response:
+                                    last_blocked_response = response
+
+                        except Exception as e:
+                            if self.verbose:
+                                self.log(f"AI auth bypass error: {type(e).__name__}", "DEBUG")
+                            failed_static_attempts.append(f"AI: {suggestion.get('technique', 'unknown')}")
 
         return result
 
@@ -548,7 +748,7 @@ class ReactScanner:
         http_stats = self.http_client.get_stats()
         tracker_stats = self.dead_host_tracker.get_stats()
 
-        return {
+        stats = {
             'requests': self._request_count,
             'cache_hits': http_stats.get('cache_hits', 0),
             'skipped_dead': http_stats.get('skipped_dead', 0),
@@ -566,7 +766,16 @@ class ReactScanner:
             'os_versions': dict(self._os_versions),
             'react_versions': dict(self._react_versions_found),
             'frameworks_detected': dict(self._frameworks_detected),
+            # Scan mode
+            'scan_mode': self.mode,
         }
+
+        # Add AI stats if available
+        if self.ai_advisor and self.ai_advisor.is_available:
+            ai_stats = self.ai_advisor.get_stats()
+            stats['ai_stats'] = ai_stats
+
+        return stats
     
     def close(self):
         """Clean up resources"""

@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.30.0 - Fix re-scan feature parity (AI analysis, reports)
+# Version: v2.34.0 - Notifications, resume, prioritization, custom rules
 #
 
 set -e
@@ -94,6 +94,13 @@ NO_PAYLOAD_TEST=false
 NO_WAF_BYPASS=false
 USE_CACHED_REACT=""
 QUIET_MODE=false
+# v2.31.0 AI Scan Modes
+SCAN_MODE="fast"
+# v2.33.0 Notifications
+NOTIFY_WEBHOOK="${NOTIFY_WEBHOOK:-}"
+# v2.34.0 Resume
+RESUME_SCAN=false
+NO_RESUME=false
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -182,6 +189,30 @@ while [[ $# -gt 0 ]]; do
             ;;
         --quiet|--no-banner)
             QUIET_MODE=true
+            shift
+            ;;
+        --fast)
+            SCAN_MODE="fast"
+            shift
+            ;;
+        --smart)
+            SCAN_MODE="smart"
+            shift
+            ;;
+        --thorough)
+            SCAN_MODE="thorough"
+            shift
+            ;;
+        --notify)
+            NOTIFY_WEBHOOK="$2"
+            shift 2
+            ;;
+        --resume)
+            RESUME_SCAN=true
+            shift
+            ;;
+        --no-resume)
+            NO_RESUME=true
             shift
             ;;
         -h|--help)
@@ -449,6 +480,35 @@ else
         SUBDOMAIN_COUNT=0
     fi
 fi
+
+# AI Subdomain Prediction (thorough mode only)
+if [[ "$SCAN_MODE" == "thorough" && -n "$ANTHROPIC_API_KEY" && -f "$SUBS_FILE" && -s "$SUBS_FILE" ]]; then
+    echo -e "      ${CYAN}[AI] Running subdomain prediction...${NC}"
+
+    # Get first domain from ROOT_DOMAINS for prediction
+    FIRST_DOMAIN=$(head -1 "$ROOT_DOMAINS" 2>/dev/null | tr -d ' ')
+
+    if [[ -n "$FIRST_DOMAIN" ]]; then
+        # Create temp file for predictions
+        AI_PREDICTIONS="${OUTPUT_DIR}/${PROGRAM_NAME}_ai_predictions.txt"
+
+        # Run AI prediction
+        python3 -m src.discovery.predict_subdomains "$FIRST_DOMAIN" "$SUBS_FILE" "$AI_PREDICTIONS" 2>/dev/null
+
+        if [[ -f "$AI_PREDICTIONS" && -s "$AI_PREDICTIONS" ]]; then
+            AI_PRED_COUNT=$(wc -l < "$AI_PREDICTIONS")
+            echo -e "      ${GREEN}✓ AI predicted $AI_PRED_COUNT new subdomains${NC}"
+
+            # Append predictions to subs file
+            cat "$AI_PREDICTIONS" >> "$SUBS_FILE"
+            sort -u "$SUBS_FILE" -o "$SUBS_FILE"
+
+            # Update count
+            SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")
+            echo -e "      ${GREEN}✓ Total subdomains: $SUBDOMAIN_COUNT${NC}"
+        fi
+    fi
+fi
 echo ""
 
 # Step 2: HTTP probing with tech detection (with proxy)
@@ -550,6 +610,37 @@ if [[ $REACT_COUNT -gt 0 ]]; then
 
     if [[ "$NO_WAF_BYPASS" == "true" ]]; then
         SCANNER_CMD+=(--no-waf-bypass)
+    fi
+
+    # Add AI scan mode
+    case "$SCAN_MODE" in
+        "fast")
+            SCANNER_CMD+=(--fast)
+            ;;
+        "smart")
+            SCANNER_CMD+=(--smart)
+            echo -e "    ${YELLOW}AI Mode: --smart (Static first, AI fallback)${NC}"
+            ;;
+        "thorough")
+            SCANNER_CMD+=(--thorough)
+            echo -e "    ${RED}AI Mode: --thorough (Full AI assistance)${NC}"
+            ;;
+    esac
+
+    # Add notification webhook
+    if [[ -n "$NOTIFY_WEBHOOK" ]]; then
+        SCANNER_CMD+=(--notify "$NOTIFY_WEBHOOK")
+        echo -e "    ${GREEN}Notifications: enabled${NC}"
+    fi
+
+    # Add resume options
+    if [[ "$RESUME_SCAN" == "true" ]]; then
+        SCANNER_CMD+=(--resume)
+        echo -e "    ${GREEN}Resume: enabled${NC}"
+    fi
+
+    if [[ "$NO_RESUME" == "true" ]]; then
+        SCANNER_CMD+=(--no-resume)
     fi
 
     # Run the scanner

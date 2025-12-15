@@ -1,22 +1,23 @@
 # React2Shell Scanner
 
-**Version:** v2.30.0 | **Updated:** December 2025
+**Version:** v2.34.0 | **Updated:** December 2025
 
-Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and AI-powered analysis.
+Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and **AI-adaptive bypass** with intelligent fallback.
 
 ---
 
 ## Table of Contents
 
 1. [Quick Start](#quick-start)
-2. [Prerequisites](#prerequisites)
-3. [Installation](#installation)
-4. [Automatic Domain Updates](#automatic-domain-updates)
-5. [Running Scans](#running-scans)
-6. [Re-Scanning with Cached Data](#re-scanning-with-cached-data)
-7. [Results & Reports](#results--reports)
-8. [Command Reference](#command-reference)
-9. [Troubleshooting](#troubleshooting)
+2. [AI Scan Modes](#ai-scan-modes)
+3. [Prerequisites](#prerequisites)
+4. [Installation](#installation)
+5. [Automatic Domain Updates](#automatic-domain-updates)
+6. [Running Scans](#running-scans)
+7. [Re-Scanning with Cached Data](#re-scanning-with-cached-data)
+8. [Results & Reports](#results--reports)
+9. [Command Reference](#command-reference)
+10. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -47,10 +48,292 @@ echo $PROXY  # Must show your proxy URL
 echo "target.com" > domains.txt
 
 # 8. Run scan
-./scripts/fast_scan.sh domains.txt my-program
+./scripts/scan.sh domains.txt my-program
 
 # 9. Detach from screen: Ctrl+A, then D
 # 10. Reattach later: screen -r scan
+```
+
+---
+
+## AI Scan Modes
+
+React2Shell v2.31.0 introduces **AI-adaptive bypass** - use Claude AI to generate custom bypass techniques when static methods fail.
+
+### Quick Reference
+
+```
++------------------------------------------------------------------+
+|                      SCAN MODE SELECTION                          |
++------------------------------------------------------------------+
+|                                                                   |
+|  --fast (Default)           --smart (Recommended)    --thorough   |
+|  ----------------           -------------------      -----------  |
+|  Static bypasses only       Static FIRST             Full AI      |
+|  No AI, no API costs        AI fallback on block     assistance   |
+|  Best for: Large scale      Best for: Bug bounty     Best for:    |
+|                             ~$1/1k targets           New programs |
+|                                                      ~$5-10/1k    |
++------------------------------------------------------------------+
+```
+
+### Usage
+
+```bash
+# FAST: No AI, just static bypasses (free)
+./scripts/scan.sh domains.txt program --fast
+
+# SMART: Static first, AI fallback (recommended)
+./scripts/scan.sh domains.txt program --smart
+
+# THOROUGH: Full AI assistance (small targets only)
+./scripts/scan.sh domains.txt program --thorough
+```
+
+### What Each Mode Does
+
+| Feature | `--fast` | `--smart` | `--thorough` |
+|---------|----------|-----------|--------------|
+| Static WAF bypasses (13 techniques) | Yes | Yes | Yes |
+| Static auth bypasses (15 techniques) | Yes | Yes | Yes |
+| Regex tech detection | Yes | Yes | Yes |
+| AI WAF bypass (when static fails) | No | Yes | Yes |
+| AI auth bypass (when static fails) | No | Yes | Yes |
+| AI tech detection (when unsure) | No | Yes | Yes |
+| AI RCE payload mutation | No | Yes | Yes |
+| AI target prioritization | No | No | Yes |
+| AI subdomain prediction | No | No | Yes |
+| Smart User-Agent rotation | No | Yes | Yes |
+| Human-like delays | No | Yes | Yes |
+| Response caching (24h TTL) | No | Yes | Yes |
+| Discord/Slack notifications | Yes | Yes | Yes |
+| Scan resume (interrupted scans) | Yes | Yes | Yes |
+| Custom bypass rules (YAML/JSON) | Yes | Yes | Yes |
+| **Est. cost per 1k targets** | **$0** | **~$1** | **~$5-10** |
+
+### How AI Bypass Works
+
+```
++------------------------------------------------------------------+
+|  BYPASS FLOW: Static First, AI Fallback                          |
++------------------------------------------------------------------+
+|                                                                   |
+|  1. Try request to target                                        |
+|           |                                                      |
+|           v                                                      |
+|     200 OK? ----YES----> Continue scanning                       |
+|           |                                                      |
+|           NO (403/401/WAF block)                                 |
+|           v                                                      |
+|  2. Try ALL 28 static bypasses                                   |
+|     - 13 WAF vendor techniques (Cloudflare, AWS, Akamai...)      |
+|     - 15 auth bypass methods (path tricks, header spoofing...)   |
+|           |                                                      |
+|           v                                                      |
+|     Any worked? ----YES----> Continue scanning                   |
+|           |                                                      |
+|           NO (all static failed)                                 |
+|           v                                                      |
+|  3. [--smart/--thorough only] AI Bypass                          |
+|     - Send WAF response + failed attempts to Claude              |
+|     - Claude analyzes blocking pattern                           |
+|     - Claude suggests custom bypass for THIS specific response   |
+|     - Try AI suggestion (up to 3 attempts)                       |
+|                                                                   |
++------------------------------------------------------------------+
+```
+
+### When to Use Each Mode
+
+```
++------------------------------------------------------------------+
+|                      QUICK REFERENCE                              |
++------------------------------------------------------------------+
+|                                                                   |
+|  30,000 domains?     --> Use --fast or --smart                   |
+|  5,000 domains?      --> Use --smart                             |
+|  500 domains?        --> Use --smart or --thorough               |
+|  New program?        --> Use --thorough (finds more)             |
+|  Rescan same program?--> Use --fast (you know the targets)       |
+|  Tight budget?       --> Use --fast                              |
+|  Bug bounty?         --> Use --smart (best value)                |
+|                                                                   |
++------------------------------------------------------------------+
+```
+
+### Response Caching (Cost Savings)
+
+AI responses are cached locally to avoid repeat API calls and save money.
+
+| Setting | Value |
+|---------|-------|
+| **Location** | `~/.cache/react2shell/ai/` |
+| **TTL** | 24 hours (auto-expires) |
+| **Format** | JSON files with MD5 hash keys |
+
+**What gets cached:**
+
+| Cache Type | Key | Benefit |
+|------------|-----|---------|
+| Bypass suggestions | Block signature (403 + WAF type + failed attempts) | Same WAF block = reuse across all targets |
+| Tech detection | Target URL | Same URL won't be re-analyzed |
+| Subdomain predictions | Domain + count bucket | Reusable as discoveries grow |
+
+**Example savings:**
+- Scanning 1,000 targets behind Cloudflare? First block triggers AI call, remaining 999 use cache = **~$0.004 instead of ~$4**
+- Re-scanning same program next day? All cached = **$0**
+
+**Clear cache manually:**
+```bash
+rm -rf ~/.cache/react2shell/ai/
+```
+
+### Notifications (Discord/Slack)
+
+Get instant alerts when RCE is confirmed or when scans complete.
+
+**Setup:**
+```bash
+# Option 1: Environment variable (recommended)
+export NOTIFY_WEBHOOK="https://discord.com/api/webhooks/YOUR_WEBHOOK"
+
+# Option 2: Command line
+./scripts/scan.sh domains.txt program --notify "https://discord.com/api/webhooks/..."
+```
+
+**Supported platforms:**
+- Discord webhooks (auto-detected from URL)
+- Slack webhooks (auto-detected from URL)
+- Generic webhooks (POST JSON to any endpoint)
+
+**What triggers notifications:**
+
+| Event | When | Priority |
+|-------|------|----------|
+| RCE Confirmed | Callback received, command execution verified | Immediate |
+| Scan Complete | All targets processed | End of scan |
+
+**Example Discord notification:**
+```
+🚨 RCE CONFIRMED!
+Target: https://vulnerable.example.com
+Endpoint: /_rsc
+OS: Ubuntu 22.04
+Payload: {"rsc":"..."}
+WAF Bypass: unicode_escape
+```
+
+### Target Prioritization (Thorough Mode)
+
+AI ranks targets by vulnerability likelihood so the most promising targets are scanned first.
+
+**How it works:**
+- Analyzes URL patterns (/_next, /api, vercel domains = higher priority)
+- Considers domain type (SaaS, tech companies = higher priority)
+- Checks subdomain indicators (app., dashboard., portal.)
+- Results cached for 24h to reduce costs
+
+**Usage:**
+```bash
+# Enabled automatically in thorough mode
+./scripts/scan.sh domains.txt program --thorough
+
+# Enable manually in any mode
+python -m src.scan -f targets.txt --prioritize
+
+# Disable even in thorough mode
+./scripts/scan.sh domains.txt program --thorough --no-prioritize
+```
+
+**Output:**
+```
+[+] Priority distribution:
+    High (7-10):   42 targets
+    Medium (4-6):  156 targets
+    Low (1-3):     12 targets
+[+] Targets reordered by vulnerability likelihood
+```
+
+---
+
+### Scan Resume (Interrupted Scans)
+
+Resume interrupted scans without losing progress.
+
+**How it works:**
+- State is saved every 10 targets (configurable)
+- Completed and failed URLs are tracked
+- Results are preserved in state file
+
+**Usage:**
+```bash
+# Start a scan (state saved automatically when using --report-dir)
+./scripts/scan.sh domains.txt program --report-dir ./reports
+
+# If scan is interrupted (Ctrl+C, network issues, etc.)...
+# Resume from where you left off:
+./scripts/scan.sh domains.txt program --resume --report-dir ./reports
+
+# Start fresh even if state file exists:
+./scripts/scan.sh domains.txt program --no-resume --report-dir ./reports
+```
+
+**State files:**
+- Location: `{report-dir}/{program}_scan_state.json`
+- Auto-renamed to `_scan_completed.json` when finished
+- Contains: completed URLs, failed URLs, all results so far
+
+**Configure save interval:**
+```bash
+# Save every 25 targets instead of default 10
+python -m src.scan -f targets.txt --report-dir ./out --save-interval 25
+```
+
+### Custom Bypass Rules
+
+Define your own WAF/auth bypass techniques in YAML or JSON format.
+
+**Create example rules file:**
+```bash
+python -m src.scan --init-rules
+# Creates custom_rules.yaml in current directory
+```
+
+**Use custom rules:**
+```bash
+# Load from specific file
+./scripts/scan.sh domains.txt program --rules-file my_rules.yaml
+
+# Auto-detect from common locations:
+# - ./custom_rules.yaml
+# - ./.react2shell/custom_rules.yaml
+# - ~/.react2shell/custom_rules.yaml
+```
+
+**Example rules file (custom_rules.yaml):**
+```yaml
+# Custom WAF bypass techniques
+waf_bypasses:
+  - name: "custom_cloudflare"
+    waf_types: ["cloudflare"]
+    headers:
+      CF-Connecting-IP: "127.0.0.1"
+    priority: 10
+
+# Custom auth bypass techniques
+auth_bypasses:
+  - name: "admin_path"
+    headers:
+      X-Original-URL: "/admin"
+    priority: 10
+
+# Custom User-Agents (added to rotation)
+user_agents:
+  - "CustomScanner/1.0"
+
+# Global headers (added to all requests)
+headers:
+  X-Bug-Bounty: "researcher@example.com"
 ```
 
 ---
@@ -63,7 +346,7 @@ echo "target.com" > domains.txt
 | Proxy | Rotating proxy service | [Webshare.io](https://proxy.webshare.io/) |
 | NVD API Key | CVE correlation (optional) | [Request here](https://nvd.nist.gov/developers/request-an-api-key) |
 | Callback URL | RCE verification (optional) | [webhook.site](https://webhook.site) |
-| Anthropic API | AI analysis (optional) | [console.anthropic.com](https://console.anthropic.com/) |
+| Anthropic API | AI features (for --smart/--thorough) | [console.anthropic.com](https://console.anthropic.com/) |
 
 ---
 
@@ -142,7 +425,7 @@ export CALLBACK_URL="https://webhook.site/YOUR-ID"
 # OPTIONAL: NVD API for CVE lookups
 export NVD_API_KEY="your-nvd-api-key"
 
-# OPTIONAL: Anthropic for AI analysis
+# REQUIRED for --smart/--thorough modes: Anthropic API key
 export ANTHROPIC_API_KEY="sk-ant-api03-your-key"
 pip install anthropic>=0.39.0
 
@@ -155,6 +438,8 @@ export ANTHROPIC_API_KEY="sk-ant-api03-your-key"
 EOF
 source ~/.bashrc
 ```
+
+> **Note:** The `ANTHROPIC_API_KEY` is only needed for `--smart` and `--thorough` scan modes. If not set, the scanner automatically falls back to `--fast` mode (static bypasses only).
 
 ### 7. Setup Screen (Recommended)
 
@@ -230,8 +515,8 @@ cat ~/React2Shell/logs/domain_update.log
 
 | Script | Use When |
 |--------|----------|
-| `fast_scan.sh` | Full pipeline: subdomains → tech detection → scan |
-| `scan_program.sh` | Same as fast_scan.sh with `-n` name flag |
+| `scan.sh` | Full pipeline: subdomains → tech detection → scan |
+| `scan_program.sh` | Same as scan.sh with `-n` name flag |
 | `python -m src.scan` | Direct scan (you already have target URLs) |
 
 ### Full Scan (Recommended)
@@ -240,16 +525,20 @@ Discovers subdomains, filters for React/Next.js, then scans for CVE-2025-55182.
 
 ```bash
 # Syntax
-./scripts/fast_scan.sh DOMAINS_FILE OUTPUT_NAME [OPTIONS]
+./scripts/scan.sh DOMAINS_FILE OUTPUT_NAME [--fast|--smart|--thorough] [OPTIONS]
 
-# Example
-./scripts/fast_scan.sh domains.txt google-vdp
+# Examples
+./scripts/scan.sh domains.txt google-vdp                    # Default: --fast
+./scripts/scan.sh domains.txt google-vdp --smart           # Recommended for bug bounty
+./scripts/scan.sh domains.txt small-target --thorough      # Full AI (small targets)
 ```
 
 **What happens:**
 1. **Subfinder** → Discovers subdomains
 2. **httpx** → Probes for live hosts, detects React/Next.js
 3. **React2Shell** → Scans for CVE-2025-55182
+   - Static WAF/auth bypasses (always)
+   - AI adaptive bypass (--smart/--thorough only)
 4. **CVE Correlation** → Maps findings to NVD database
 5. **Reports** → Generates bug bounty reports
 
@@ -258,14 +547,27 @@ Discovers subdomains, filters for React/Next.js, then scans for CVE-2025-55182.
 When you already have a list of URLs to scan (skip discovery).
 
 ```bash
-# Single target
+# Single target (fast mode)
 python -m src.scan -u https://target.com --report-dir ./reports
 
+# Single target (smart mode - AI fallback)
+python -m src.scan -u https://target.com --smart --report-dir ./reports
+
 # From file
-python -m src.scan -f targets.txt -o results.json --report-dir ./reports
+python -m src.scan -f targets.txt -o results.json --report-dir ./reports --smart
 ```
 
 ### Scan Modes
+
+**AI Modes (choose one):**
+
+| Mode | Flag | Description | Cost |
+|------|------|-------------|------|
+| **Fast** | `--fast` (default) | Static bypasses only | Free |
+| **Smart** | `--smart` | Static first, AI fallback | ~$1/1k |
+| **Thorough** | `--thorough` | Full AI assistance | ~$5-10/1k |
+
+**Security Modes:**
 
 | Mode | Flag | Description |
 |------|------|-------------|
@@ -275,8 +577,8 @@ python -m src.scan -f targets.txt -o results.json --report-dir ./reports
 | **No WAF Bypass** | `--no-waf-bypass` | Disable WAF bypass only |
 
 ```bash
-# Safe mode example
-./scripts/fast_scan.sh domains.txt my-program --safe-mode
+# Safe mode with AI smart bypass
+./scripts/scan.sh domains.txt my-program --safe-mode --smart
 ```
 
 ---
@@ -291,10 +593,10 @@ Uses cached subdomains file, still runs httpx for tech detection.
 
 ```bash
 # Auto-detect from scan folder
-./scripts/fast_scan.sh my-program --use-subs -o my-program-scan
+./scripts/scan.sh my-program --use-subs -o my-program-scan
 
 # With specific file
-./scripts/fast_scan.sh my-program --use-subs my-program-scan/my-program_subs.txt -o my-program-scan
+./scripts/scan.sh my-program --use-subs my-program-scan/my-program_subs.txt -o my-program-scan
 ```
 
 ### Skip All Discovery (`--use-react`)
@@ -303,10 +605,10 @@ Uses cached React endpoints, skips both subfinder and httpx. **Fastest re-scan.*
 
 ```bash
 # Auto-detect from scan folder
-./scripts/fast_scan.sh my-program --use-react -o my-program-scan
+./scripts/scan.sh my-program --use-react -o my-program-scan
 
 # With specific file
-./scripts/fast_scan.sh my-program --use-react my-program-scan/my-program_react.txt -o my-program-scan
+./scripts/scan.sh my-program --use-react my-program-scan/my-program_react.txt -o my-program-scan
 ```
 
 ### Comparison
@@ -389,19 +691,22 @@ cat cve_enriched.json | jq '.cve_summary'
 
 ## Command Reference
 
-### fast_scan.sh
+### scan.sh
 
 ```bash
-# Full scan
-./scripts/fast_scan.sh DOMAINS_FILE OUTPUT_NAME [OPTIONS]
+# Full scan with AI mode
+./scripts/scan.sh DOMAINS_FILE OUTPUT_NAME [--fast|--smart|--thorough] [OPTIONS]
 
 # Re-scan with cache
-./scripts/fast_scan.sh OUTPUT_NAME --use-react -o SCAN_FOLDER
-./scripts/fast_scan.sh OUTPUT_NAME --use-subs -o SCAN_FOLDER
+./scripts/scan.sh OUTPUT_NAME --use-react -o SCAN_FOLDER [--smart]
+./scripts/scan.sh OUTPUT_NAME --use-subs -o SCAN_FOLDER [--smart]
 ```
 
 | Option | Description |
 |--------|-------------|
+| `--fast` | Static bypasses only, no AI (free, default) |
+| `--smart` | Static first, AI fallback (~$1/1k targets) |
+| `--thorough` | Full AI assistance (~$5-10/1k targets) |
 | `-p, --proxy URL` | Proxy URL (or set PROXY env var) |
 | `-t, --threads N` | Thread count (default: 50) |
 | `-o, --output DIR` | Output directory |
@@ -448,16 +753,16 @@ python -m src.scan -u https://target.com [OPTIONS]
 
 ```bash
 # Basic full scan
-./scripts/fast_scan.sh domains.txt my-program
+./scripts/scan.sh domains.txt my-program
 
 # Safe mode (no RCE payloads)
-./scripts/fast_scan.sh domains.txt my-program --safe-mode
+./scripts/scan.sh domains.txt my-program --safe-mode
 
 # Re-scan with cached React endpoints (fastest)
-./scripts/fast_scan.sh my-program --use-react -o my-program-scan
+./scripts/scan.sh my-program --use-react -o my-program-scan
 
 # Re-scan with cached subdomains (re-runs httpx)
-./scripts/fast_scan.sh my-program --use-subs -o my-program-scan
+./scripts/scan.sh my-program --use-subs -o my-program-scan
 
 # Direct scan with reports
 python -m src.scan -f targets.txt -o results.json --report-dir ./reports
@@ -497,13 +802,13 @@ pip install -r requirements.txt
 
 ```bash
 # Reduce threads
-./scripts/fast_scan.sh domains.txt my-program -t 20
+./scripts/scan.sh domains.txt my-program -t 20
 
 # Skip CVE correlation
-./scripts/fast_scan.sh domains.txt my-program --no-correlate
+./scripts/scan.sh domains.txt my-program --no-correlate
 
 # Use cached data for re-scans
-./scripts/fast_scan.sh my-program --use-react -o my-program-scan
+./scripts/scan.sh my-program --use-react -o my-program-scan
 ```
 
 ### RCE not confirming

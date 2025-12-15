@@ -1,9 +1,9 @@
 #!/bin/bash
 #
-# fast_scan.sh - React2Shell Fast Scanner Wrapper
-# Simplified interface for attack surface scanning
+# scan.sh - React2Shell Scanner Wrapper
+# Simplified interface for attack surface scanning with AI-adaptive bypasses
 #
-# Version: v2.30.0 - Fix re-scan feature parity (AI analysis, reports)
+# Version: v2.34.0 - Notifications, resume, prioritization, custom rules
 #
 
 set -e
@@ -20,6 +20,7 @@ PROXY_URL="${PROXY:-}"
 CALLBACK_URL_ENV="${CALLBACK_URL:-}"
 NVD_API_KEY_ENV="${NVD_API_KEY:-}"
 ANTHROPIC_API_KEY_ENV="${ANTHROPIC_API_KEY:-}"
+NOTIFY_WEBHOOK_ENV="${NOTIFY_WEBHOOK:-}"
 
 # Print banner
 print_banner() {
@@ -35,18 +36,22 @@ print_banner() {
 
 # Print usage
 usage() {
-    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [-p PROXY_URL] [OPTIONS]"
-    echo "       $0 OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [-p PROXY_URL] [OPTIONS]"
+    echo "Usage: $0 DOMAINS_FILE OUTPUT_PREFIX [--fast|--smart|--thorough] [OPTIONS]"
+    echo "       $0 OUTPUT_PREFIX --use-react FILE -o SCAN_FOLDER [OPTIONS]"
     echo ""
     echo "Arguments:"
     echo "  DOMAINS_FILE     Root domains file (one domain per line)"
     echo "  OUTPUT_PREFIX    Program/target name (e.g., 'google-ai')"
     echo "                   Creates folder: OUTPUT_PREFIX-scan/"
     echo ""
+    echo "AI Scan Modes (choose one):"
+    echo "  --fast           Static bypasses only, no AI (free, default)"
+    echo "  --smart          Static first, AI fallback when blocked (~\$1/1k targets)"
+    echo "  --thorough       Full AI assistance (~\$5-10/1k targets)"
+    echo ""
     echo "Output Structure:"
     echo "  Each scan creates a dedicated folder: {OUTPUT_PREFIX}-scan/"
     echo "  All output files are stored inside this folder."
-    echo "  This allows organizing multiple bug bounty programs in one repo."
     echo ""
     echo "Cache/Resume Options (skip discovery stages):"
     echo "  --use-subs [FILE]  Skip subfinder, use cached subdomains file"
@@ -61,7 +66,6 @@ usage() {
     echo "  -t, --threads N  Number of threads (default: 50)"
     echo "  -o, --output DIR Output directory (default: OUTPUT_PREFIX-scan)"
     echo "  -d, --depth N    Subdomain scanning depth (default: 1, max: 5)"
-    echo "                   1 = x.example.com, 2 = x.y.example.com, etc."
     echo "  -l, --log        Enable logging to file (saves all output)"
     echo "  --ca-cert FILE   Custom CA certificate for internal domains"
     echo "  --no-correlate   Disable CVE correlation (enabled by default)"
@@ -71,12 +75,21 @@ usage() {
     echo "  PROXY            Proxy URL (required)"
     echo "  CALLBACK_URL     Webhook URL for RCE verification (optional)"
     echo "  NVD_API_KEY      NVD API key for enhanced CVE lookups (optional)"
+    echo "  ANTHROPIC_API_KEY  API key for AI features (required for --smart/--thorough)"
     echo ""
-    echo "v2.25.0 Aggressive Mode Options (enabled by default):"
+    echo "Aggressive Mode Options (enabled by default):"
     echo "  --callback URL   Callback URL for RCE verification"
     echo "  --safe-mode      Disable active RCE testing (indicator-only)"
     echo "  --no-payload-test  Disable RCE payload testing"
     echo "  --no-waf-bypass    Disable WAF bypass attempts"
+    echo ""
+    echo "Notification Options:"
+    echo "  --notify URL     Discord/Slack webhook URL for notifications"
+    echo "                   Or set NOTIFY_WEBHOOK environment variable"
+    echo ""
+    echo "Resume Options:"
+    echo "  --resume         Resume interrupted scan from saved state"
+    echo "  --no-resume      Start fresh scan even if state exists"
     echo ""
     echo "Proxy Setup (REQUIRED - choose one):"
     echo "  Option 1: Set environment variable (recommended)"
@@ -130,6 +143,13 @@ CALLBACK_URL="${CALLBACK_URL_ENV}"
 SAFE_MODE=false
 NO_PAYLOAD_TEST=false
 NO_WAF_BYPASS=false
+# v2.31.0 AI Scan Modes
+SCAN_MODE="fast"  # Default mode (fast, smart, thorough)
+# v2.33.0 Notifications
+NOTIFY_WEBHOOK="${NOTIFY_WEBHOOK_ENV}"
+# v2.34.0 Resume
+RESUME_SCAN=false
+NO_RESUME=false
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -138,7 +158,7 @@ if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
 fi
 
 # Check if first arg looks like an option (for --use-react/--use-subs mode)
-# In that mode, the command is: fast_scan.sh OUTPUT_PREFIX --use-react FILE
+# In that mode, the command is: scan.sh OUTPUT_PREFIX --use-react FILE
 if [[ "$1" == --* ]]; then
     echo -e "${RED}Error: First argument must be DOMAINS_FILE or OUTPUT_PREFIX${NC}"
     usage
@@ -237,6 +257,30 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-waf-bypass)
             NO_WAF_BYPASS=true
+            shift
+            ;;
+        --fast)
+            SCAN_MODE="fast"
+            shift
+            ;;
+        --smart)
+            SCAN_MODE="smart"
+            shift
+            ;;
+        --thorough)
+            SCAN_MODE="thorough"
+            shift
+            ;;
+        --notify)
+            NOTIFY_WEBHOOK="$2"
+            shift 2
+            ;;
+        --resume)
+            RESUME_SCAN=true
+            shift
+            ;;
+        --no-resume)
+            NO_RESUME=true
             shift
             ;;
         -h|--help)
@@ -491,12 +535,44 @@ else
     echo -e "[*] Mode: ${RED}AGGRESSIVE (RCE payload testing)${NC}"
 fi
 
+# Add AI scan mode
+case "$SCAN_MODE" in
+    "fast")
+        SCAN_CMD+=(--fast)
+        echo -e "[*] AI Mode: ${GREEN}--fast${NC} (Static bypasses only, free)"
+        ;;
+    "smart")
+        SCAN_CMD+=(--smart)
+        echo -e "[*] AI Mode: ${YELLOW}--smart${NC} (Static first, AI fallback)"
+        ;;
+    "thorough")
+        SCAN_CMD+=(--thorough)
+        echo -e "[*] AI Mode: ${RED}--thorough${NC} (Full AI assistance)"
+        ;;
+esac
+
 if [[ "$NO_PAYLOAD_TEST" == "true" ]]; then
     SCAN_CMD+=(--no-payload-test)
 fi
 
 if [[ "$NO_WAF_BYPASS" == "true" ]]; then
     SCAN_CMD+=(--no-waf-bypass)
+fi
+
+# Add notification webhook
+if [[ -n "$NOTIFY_WEBHOOK" ]]; then
+    SCAN_CMD+=(--notify "$NOTIFY_WEBHOOK")
+    echo -e "[*] Notifications: ${GREEN}enabled${NC}"
+fi
+
+# Add resume options
+if [[ "$RESUME_SCAN" == "true" ]]; then
+    SCAN_CMD+=(--resume)
+    echo -e "[*] Resume: ${GREEN}enabled${NC}"
+fi
+
+if [[ "$NO_RESUME" == "true" ]]; then
+    SCAN_CMD+=(--no-resume)
 fi
 
 echo ""
