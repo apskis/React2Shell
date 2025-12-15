@@ -156,6 +156,33 @@ React2Shell v2.31.0 introduces **AI-adaptive bypass** - use Claude AI to generat
 +------------------------------------------------------------------+
 ```
 
+### Response Caching (Cost Savings)
+
+AI responses are cached locally to avoid repeat API calls and save money.
+
+| Setting | Value |
+|---------|-------|
+| **Location** | `~/.cache/react2shell/ai/` |
+| **TTL** | 24 hours (auto-expires) |
+| **Format** | JSON files with MD5 hash keys |
+
+**What gets cached:**
+
+| Cache Type | Key | Benefit |
+|------------|-----|---------|
+| Bypass suggestions | Block signature (403 + WAF type + failed attempts) | Same WAF block = reuse across all targets |
+| Tech detection | Target URL | Same URL won't be re-analyzed |
+| Subdomain predictions | Domain + count bucket | Reusable as discoveries grow |
+
+**Example savings:**
+- Scanning 1,000 targets behind Cloudflare? First block triggers AI call, remaining 999 use cache = **~$0.004 instead of ~$4**
+- Re-scanning same program next day? All cached = **$0**
+
+**Clear cache manually:**
+```bash
+rm -rf ~/.cache/react2shell/ai/
+```
+
 ---
 
 ## Prerequisites
