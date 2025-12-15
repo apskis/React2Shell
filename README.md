@@ -48,7 +48,7 @@ echo $PROXY  # Must show your proxy URL
 echo "target.com" > domains.txt
 
 # 8. Run scan
-./scripts/fast_scan.sh domains.txt my-program
+./scripts/scan.sh domains.txt my-program
 
 # 9. Detach from screen: Ctrl+A, then D
 # 10. Reattach later: screen -r scan
@@ -81,13 +81,13 @@ React2Shell v2.31.0 introduces **AI-adaptive bypass** - use Claude AI to generat
 
 ```bash
 # FAST: No AI, just static bypasses (free)
-./scripts/fast_scan.sh domains.txt program --fast
+./scripts/scan.sh domains.txt program --fast
 
 # SMART: Static first, AI fallback (recommended)
-./scripts/fast_scan.sh domains.txt program --smart
+./scripts/scan.sh domains.txt program --smart
 
 # THOROUGH: Full AI assistance (small targets only)
-./scripts/fast_scan.sh domains.txt program --thorough
+./scripts/scan.sh domains.txt program --thorough
 ```
 
 ### What Each Mode Does
@@ -333,8 +333,8 @@ cat ~/React2Shell/logs/domain_update.log
 
 | Script | Use When |
 |--------|----------|
-| `fast_scan.sh` | Full pipeline: subdomains → tech detection → scan |
-| `scan_program.sh` | Same as fast_scan.sh with `-n` name flag |
+| `scan.sh` | Full pipeline: subdomains → tech detection → scan |
+| `scan_program.sh` | Same as scan.sh with `-n` name flag |
 | `python -m src.scan` | Direct scan (you already have target URLs) |
 
 ### Full Scan (Recommended)
@@ -343,12 +343,12 @@ Discovers subdomains, filters for React/Next.js, then scans for CVE-2025-55182.
 
 ```bash
 # Syntax
-./scripts/fast_scan.sh DOMAINS_FILE OUTPUT_NAME [--fast|--smart|--thorough] [OPTIONS]
+./scripts/scan.sh DOMAINS_FILE OUTPUT_NAME [--fast|--smart|--thorough] [OPTIONS]
 
 # Examples
-./scripts/fast_scan.sh domains.txt google-vdp                    # Default: --fast
-./scripts/fast_scan.sh domains.txt google-vdp --smart           # Recommended for bug bounty
-./scripts/fast_scan.sh domains.txt small-target --thorough      # Full AI (small targets)
+./scripts/scan.sh domains.txt google-vdp                    # Default: --fast
+./scripts/scan.sh domains.txt google-vdp --smart           # Recommended for bug bounty
+./scripts/scan.sh domains.txt small-target --thorough      # Full AI (small targets)
 ```
 
 **What happens:**
@@ -396,7 +396,7 @@ python -m src.scan -f targets.txt -o results.json --report-dir ./reports --smart
 
 ```bash
 # Safe mode with AI smart bypass
-./scripts/fast_scan.sh domains.txt my-program --safe-mode --smart
+./scripts/scan.sh domains.txt my-program --safe-mode --smart
 ```
 
 ---
@@ -411,10 +411,10 @@ Uses cached subdomains file, still runs httpx for tech detection.
 
 ```bash
 # Auto-detect from scan folder
-./scripts/fast_scan.sh my-program --use-subs -o my-program-scan
+./scripts/scan.sh my-program --use-subs -o my-program-scan
 
 # With specific file
-./scripts/fast_scan.sh my-program --use-subs my-program-scan/my-program_subs.txt -o my-program-scan
+./scripts/scan.sh my-program --use-subs my-program-scan/my-program_subs.txt -o my-program-scan
 ```
 
 ### Skip All Discovery (`--use-react`)
@@ -423,10 +423,10 @@ Uses cached React endpoints, skips both subfinder and httpx. **Fastest re-scan.*
 
 ```bash
 # Auto-detect from scan folder
-./scripts/fast_scan.sh my-program --use-react -o my-program-scan
+./scripts/scan.sh my-program --use-react -o my-program-scan
 
 # With specific file
-./scripts/fast_scan.sh my-program --use-react my-program-scan/my-program_react.txt -o my-program-scan
+./scripts/scan.sh my-program --use-react my-program-scan/my-program_react.txt -o my-program-scan
 ```
 
 ### Comparison
@@ -509,15 +509,15 @@ cat cve_enriched.json | jq '.cve_summary'
 
 ## Command Reference
 
-### fast_scan.sh
+### scan.sh
 
 ```bash
 # Full scan with AI mode
-./scripts/fast_scan.sh DOMAINS_FILE OUTPUT_NAME [--fast|--smart|--thorough] [OPTIONS]
+./scripts/scan.sh DOMAINS_FILE OUTPUT_NAME [--fast|--smart|--thorough] [OPTIONS]
 
 # Re-scan with cache
-./scripts/fast_scan.sh OUTPUT_NAME --use-react -o SCAN_FOLDER [--smart]
-./scripts/fast_scan.sh OUTPUT_NAME --use-subs -o SCAN_FOLDER [--smart]
+./scripts/scan.sh OUTPUT_NAME --use-react -o SCAN_FOLDER [--smart]
+./scripts/scan.sh OUTPUT_NAME --use-subs -o SCAN_FOLDER [--smart]
 ```
 
 | Option | Description |
@@ -571,16 +571,16 @@ python -m src.scan -u https://target.com [OPTIONS]
 
 ```bash
 # Basic full scan
-./scripts/fast_scan.sh domains.txt my-program
+./scripts/scan.sh domains.txt my-program
 
 # Safe mode (no RCE payloads)
-./scripts/fast_scan.sh domains.txt my-program --safe-mode
+./scripts/scan.sh domains.txt my-program --safe-mode
 
 # Re-scan with cached React endpoints (fastest)
-./scripts/fast_scan.sh my-program --use-react -o my-program-scan
+./scripts/scan.sh my-program --use-react -o my-program-scan
 
 # Re-scan with cached subdomains (re-runs httpx)
-./scripts/fast_scan.sh my-program --use-subs -o my-program-scan
+./scripts/scan.sh my-program --use-subs -o my-program-scan
 
 # Direct scan with reports
 python -m src.scan -f targets.txt -o results.json --report-dir ./reports
@@ -620,13 +620,13 @@ pip install -r requirements.txt
 
 ```bash
 # Reduce threads
-./scripts/fast_scan.sh domains.txt my-program -t 20
+./scripts/scan.sh domains.txt my-program -t 20
 
 # Skip CVE correlation
-./scripts/fast_scan.sh domains.txt my-program --no-correlate
+./scripts/scan.sh domains.txt my-program --no-correlate
 
 # Use cached data for re-scans
-./scripts/fast_scan.sh my-program --use-react -o my-program-scan
+./scripts/scan.sh my-program --use-react -o my-program-scan
 ```
 
 ### RCE not confirming

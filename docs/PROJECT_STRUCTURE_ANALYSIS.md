@@ -116,7 +116,7 @@ React2Shell/
 │   ├── integration/
 │   └── fixtures/
 ├── scripts/                    # Shell scripts
-│   ├── fast_scan.sh
+│   ├── scan.sh
 │   └── scan_program.sh
 ├── docs/                       # Documentation
 ├── config/                     # Configuration files (or remove if empty)

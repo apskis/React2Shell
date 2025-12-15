@@ -1,9 +1,9 @@
 #!/bin/bash
 #
-# fast_scan.sh - React2Shell Fast Scanner Wrapper
-# Simplified interface for attack surface scanning
+# scan.sh - React2Shell Scanner Wrapper
+# Simplified interface for attack surface scanning with AI-adaptive bypasses
 #
-# Version: v2.29.0 - AI-powered post-scan analysis with testing recommendations
+# Version: v2.31.0 - AI-adaptive bypass modes (--fast, --smart, --thorough)
 #
 
 set -e
@@ -143,7 +143,7 @@ if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
 fi
 
 # Check if first arg looks like an option (for --use-react/--use-subs mode)
-# In that mode, the command is: fast_scan.sh OUTPUT_PREFIX --use-react FILE
+# In that mode, the command is: scan.sh OUTPUT_PREFIX --use-react FILE
 if [[ "$1" == --* ]]; then
     echo -e "${RED}Error: First argument must be DOMAINS_FILE or OUTPUT_PREFIX${NC}"
     usage
