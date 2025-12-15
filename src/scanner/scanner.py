@@ -60,7 +60,8 @@ class ReactScanner:
         enable_cve_correlation: bool = True,
         researcher: Optional[str] = None,
         log_file: Optional[str] = None,
-        mode: str = 'fast'
+        mode: str = 'fast',
+        notifier: Optional[Any] = None
     ):
         """
         Initialize ReactScanner with modular components
@@ -88,6 +89,7 @@ class ReactScanner:
                   - fast: Static bypasses only (free)
                   - smart: Static first, AI fallback (recommended)
                   - thorough: Full AI assistance
+            notifier: Notifier instance for Discord/Slack alerts (optional)
         """
         self.timeout = timeout
         self.threads = threads
@@ -106,6 +108,7 @@ class ReactScanner:
         self.enable_cve_correlation = enable_cve_correlation
         self.callback_url = callback_url or os.environ.get('CALLBACK_URL')
         self.researcher = researcher
+        self.notifier = notifier
 
         # Scan mode configuration (fast, smart, thorough)
         self.mode = mode
@@ -160,7 +163,9 @@ class ReactScanner:
             self.payload_tester = PayloadTester(
                 callback_url=self.callback_url,
                 timeout=timeout,
-                researcher=researcher
+                researcher=researcher,
+                ai_advisor=self.ai_advisor,
+                mode_config=self.mode_config
             )
         
         # Initialize OS fingerprinter
@@ -314,6 +319,17 @@ class ReactScanner:
                 # Track confirmed RCE
                 with self._request_count_lock:
                     self._rce_confirmed_targets.append(url)
+
+                # Send notification (Discord/Slack)
+                if self.notifier:
+                    self.notifier.notify_rce_confirmed(
+                        url=url,
+                        payload=rce_result.get('payload_used', 'unknown'),
+                        endpoint=rce_result.get('successful_endpoint', 'unknown'),
+                        os_type=os_type,
+                        waf_bypass=rce_result.get('waf_bypass_technique'),
+                        ai_generated=rce_result.get('ai_generated', False)
+                    )
 
                 return result
         

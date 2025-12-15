@@ -3,7 +3,7 @@
 # scan.sh - React2Shell Scanner Wrapper
 # Simplified interface for attack surface scanning with AI-adaptive bypasses
 #
-# Version: v2.33.0 - AI tech detection, subdomain prediction, response caching
+# Version: v2.34.0 - Notifications, resume, prioritization, custom rules
 #
 
 set -e
@@ -19,6 +19,7 @@ NC='\033[0m' # No Color
 PROXY_URL="${PROXY:-}"
 CALLBACK_URL_ENV="${CALLBACK_URL:-}"
 NVD_API_KEY_ENV="${NVD_API_KEY:-}"
+NOTIFY_WEBHOOK_ENV="${NOTIFY_WEBHOOK:-}"
 
 # Print banner
 print_banner() {
@@ -81,6 +82,14 @@ usage() {
     echo "  --no-payload-test  Disable RCE payload testing"
     echo "  --no-waf-bypass    Disable WAF bypass attempts"
     echo ""
+    echo "Notification Options:"
+    echo "  --notify URL     Discord/Slack webhook URL for notifications"
+    echo "                   Or set NOTIFY_WEBHOOK environment variable"
+    echo ""
+    echo "Resume Options:"
+    echo "  --resume         Resume interrupted scan from saved state"
+    echo "  --no-resume      Start fresh scan even if state exists"
+    echo ""
     echo "Proxy Setup (REQUIRED - choose one):"
     echo "  Option 1: Set environment variable (recommended)"
     echo "    export PROXY=\"http://username:password@p.webshare.io:80\""
@@ -135,6 +144,11 @@ NO_PAYLOAD_TEST=false
 NO_WAF_BYPASS=false
 # v2.31.0 AI Scan Modes
 SCAN_MODE="fast"  # Default mode (fast, smart, thorough)
+# v2.33.0 Notifications
+NOTIFY_WEBHOOK="${NOTIFY_WEBHOOK_ENV}"
+# v2.34.0 Resume
+RESUME_SCAN=false
+NO_RESUME=false
 
 # Check for help first
 if [[ "$1" == "-h" || "$1" == "--help" || -z "$1" ]]; then
@@ -254,6 +268,18 @@ while [[ $# -gt 0 ]]; do
             ;;
         --thorough)
             SCAN_MODE="thorough"
+            shift
+            ;;
+        --notify)
+            NOTIFY_WEBHOOK="$2"
+            shift 2
+            ;;
+        --resume)
+            RESUME_SCAN=true
+            shift
+            ;;
+        --no-resume)
+            NO_RESUME=true
             shift
             ;;
         -h|--help)
@@ -518,6 +544,22 @@ fi
 
 if [[ "$NO_WAF_BYPASS" == "true" ]]; then
     SCAN_CMD+=(--no-waf-bypass)
+fi
+
+# Add notification webhook
+if [[ -n "$NOTIFY_WEBHOOK" ]]; then
+    SCAN_CMD+=(--notify "$NOTIFY_WEBHOOK")
+    echo -e "[*] Notifications: ${GREEN}enabled${NC}"
+fi
+
+# Add resume options
+if [[ "$RESUME_SCAN" == "true" ]]; then
+    SCAN_CMD+=(--resume)
+    echo -e "[*] Resume: ${GREEN}enabled${NC}"
+fi
+
+if [[ "$NO_RESUME" == "true" ]]; then
+    SCAN_CMD+=(--no-resume)
 fi
 
 echo ""

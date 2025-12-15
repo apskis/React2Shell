@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.33.0 - AI tech detection, subdomain prediction, response caching
+# Version: v2.34.0 - Notifications, resume, prioritization, custom rules
 #
 
 set -e
@@ -95,6 +95,11 @@ USE_CACHED_REACT=""
 QUIET_MODE=false
 # v2.31.0 AI Scan Modes
 SCAN_MODE="fast"
+# v2.33.0 Notifications
+NOTIFY_WEBHOOK="${NOTIFY_WEBHOOK:-}"
+# v2.34.0 Resume
+RESUME_SCAN=false
+NO_RESUME=false
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -195,6 +200,18 @@ while [[ $# -gt 0 ]]; do
             ;;
         --thorough)
             SCAN_MODE="thorough"
+            shift
+            ;;
+        --notify)
+            NOTIFY_WEBHOOK="$2"
+            shift 2
+            ;;
+        --resume)
+            RESUME_SCAN=true
+            shift
+            ;;
+        --no-resume)
+            NO_RESUME=true
             shift
             ;;
         -h|--help)
@@ -597,6 +614,22 @@ if [[ $REACT_COUNT -gt 0 ]]; then
             echo -e "    ${RED}AI Mode: --thorough (Full AI assistance)${NC}"
             ;;
     esac
+
+    # Add notification webhook
+    if [[ -n "$NOTIFY_WEBHOOK" ]]; then
+        SCANNER_CMD+=(--notify "$NOTIFY_WEBHOOK")
+        echo -e "    ${GREEN}Notifications: enabled${NC}"
+    fi
+
+    # Add resume options
+    if [[ "$RESUME_SCAN" == "true" ]]; then
+        SCANNER_CMD+=(--resume)
+        echo -e "    ${GREEN}Resume: enabled${NC}"
+    fi
+
+    if [[ "$NO_RESUME" == "true" ]]; then
+        SCANNER_CMD+=(--no-resume)
+    fi
 
     # Run the scanner
     "${SCANNER_CMD[@]}"

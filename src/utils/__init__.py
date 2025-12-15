@@ -6,6 +6,8 @@ from .validators import validate_url, validate_proxy_url, mask_credentials, mask
 from .network import get_public_ip, get_local_ip
 from .cache import ResponseCache
 from .trackers import DeadHostTracker, RequestCounter
+from .notifications import Notifier
+from .state_manager import ScanStateManager, load_state_info, find_resumable_state
 
 __all__ = [
     'Config',
@@ -21,5 +23,9 @@ __all__ = [
     'ResponseCache',
     'DeadHostTracker',
     'RequestCounter',
+    'Notifier',
+    'ScanStateManager',
+    'load_state_info',
+    'find_resumable_state',
 ]
 

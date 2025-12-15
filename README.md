@@ -1,6 +1,6 @@
 # React2Shell Scanner
 
-**Version:** v2.33.0 | **Updated:** December 2025
+**Version:** v2.34.0 | **Updated:** December 2025
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and **AI-adaptive bypass** with intelligent fallback.
 
@@ -100,10 +100,15 @@ React2Shell v2.31.0 introduces **AI-adaptive bypass** - use Claude AI to generat
 | AI WAF bypass (when static fails) | No | Yes | Yes |
 | AI auth bypass (when static fails) | No | Yes | Yes |
 | AI tech detection (when unsure) | No | Yes | Yes |
+| AI RCE payload mutation | No | Yes | Yes |
+| AI target prioritization | No | No | Yes |
 | AI subdomain prediction | No | No | Yes |
 | Smart User-Agent rotation | No | Yes | Yes |
 | Human-like delays | No | Yes | Yes |
 | Response caching (24h TTL) | No | Yes | Yes |
+| Discord/Slack notifications | Yes | Yes | Yes |
+| Scan resume (interrupted scans) | Yes | Yes | Yes |
+| Custom bypass rules (YAML/JSON) | Yes | Yes | Yes |
 | **Est. cost per 1k targets** | **$0** | **~$1** | **~$5-10** |
 
 ### How AI Bypass Works
@@ -181,6 +186,154 @@ AI responses are cached locally to avoid repeat API calls and save money.
 **Clear cache manually:**
 ```bash
 rm -rf ~/.cache/react2shell/ai/
+```
+
+### Notifications (Discord/Slack)
+
+Get instant alerts when RCE is confirmed or when scans complete.
+
+**Setup:**
+```bash
+# Option 1: Environment variable (recommended)
+export NOTIFY_WEBHOOK="https://discord.com/api/webhooks/YOUR_WEBHOOK"
+
+# Option 2: Command line
+./scripts/scan.sh domains.txt program --notify "https://discord.com/api/webhooks/..."
+```
+
+**Supported platforms:**
+- Discord webhooks (auto-detected from URL)
+- Slack webhooks (auto-detected from URL)
+- Generic webhooks (POST JSON to any endpoint)
+
+**What triggers notifications:**
+
+| Event | When | Priority |
+|-------|------|----------|
+| RCE Confirmed | Callback received, command execution verified | Immediate |
+| Scan Complete | All targets processed | End of scan |
+
+**Example Discord notification:**
+```
+🚨 RCE CONFIRMED!
+Target: https://vulnerable.example.com
+Endpoint: /_rsc
+OS: Ubuntu 22.04
+Payload: {"rsc":"..."}
+WAF Bypass: unicode_escape
+```
+
+### Target Prioritization (Thorough Mode)
+
+AI ranks targets by vulnerability likelihood so the most promising targets are scanned first.
+
+**How it works:**
+- Analyzes URL patterns (/_next, /api, vercel domains = higher priority)
+- Considers domain type (SaaS, tech companies = higher priority)
+- Checks subdomain indicators (app., dashboard., portal.)
+- Results cached for 24h to reduce costs
+
+**Usage:**
+```bash
+# Enabled automatically in thorough mode
+./scripts/scan.sh domains.txt program --thorough
+
+# Enable manually in any mode
+python -m src.scan -f targets.txt --prioritize
+
+# Disable even in thorough mode
+./scripts/scan.sh domains.txt program --thorough --no-prioritize
+```
+
+**Output:**
+```
+[+] Priority distribution:
+    High (7-10):   42 targets
+    Medium (4-6):  156 targets
+    Low (1-3):     12 targets
+[+] Targets reordered by vulnerability likelihood
+```
+
+---
+
+### Scan Resume (Interrupted Scans)
+
+Resume interrupted scans without losing progress.
+
+**How it works:**
+- State is saved every 10 targets (configurable)
+- Completed and failed URLs are tracked
+- Results are preserved in state file
+
+**Usage:**
+```bash
+# Start a scan (state saved automatically when using --report-dir)
+./scripts/scan.sh domains.txt program --report-dir ./reports
+
+# If scan is interrupted (Ctrl+C, network issues, etc.)...
+# Resume from where you left off:
+./scripts/scan.sh domains.txt program --resume --report-dir ./reports
+
+# Start fresh even if state file exists:
+./scripts/scan.sh domains.txt program --no-resume --report-dir ./reports
+```
+
+**State files:**
+- Location: `{report-dir}/{program}_scan_state.json`
+- Auto-renamed to `_scan_completed.json` when finished
+- Contains: completed URLs, failed URLs, all results so far
+
+**Configure save interval:**
+```bash
+# Save every 25 targets instead of default 10
+python -m src.scan -f targets.txt --report-dir ./out --save-interval 25
+```
+
+### Custom Bypass Rules
+
+Define your own WAF/auth bypass techniques in YAML or JSON format.
+
+**Create example rules file:**
+```bash
+python -m src.scan --init-rules
+# Creates custom_rules.yaml in current directory
+```
+
+**Use custom rules:**
+```bash
+# Load from specific file
+./scripts/scan.sh domains.txt program --rules-file my_rules.yaml
+
+# Auto-detect from common locations:
+# - ./custom_rules.yaml
+# - ./.react2shell/custom_rules.yaml
+# - ~/.react2shell/custom_rules.yaml
+```
+
+**Example rules file (custom_rules.yaml):**
+```yaml
+# Custom WAF bypass techniques
+waf_bypasses:
+  - name: "custom_cloudflare"
+    waf_types: ["cloudflare"]
+    headers:
+      CF-Connecting-IP: "127.0.0.1"
+    priority: 10
+
+# Custom auth bypass techniques
+auth_bypasses:
+  - name: "admin_path"
+    headers:
+      X-Original-URL: "/admin"
+    priority: 10
+
+# Custom User-Agents (added to rotation)
+user_agents:
+  - "CustomScanner/1.0"
+
+# Global headers (added to all requests)
+headers:
+  X-Bug-Bounty: "researcher@example.com"
 ```
 
 ---
