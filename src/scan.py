@@ -27,7 +27,7 @@ from src.cve.correlator import CVECorrelator
 from src.reporting.ai_enhancer import AIReportEnhancer
 
 
-VERSION = "v2.30.0"
+VERSION = "v2.32.0"
 
 
 def query_nvd_for_technologies(correlator: CVECorrelator, stats: dict, verbose: bool = False) -> dict:
