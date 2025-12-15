@@ -451,6 +451,35 @@ else
         SUBDOMAIN_COUNT=0
     fi
 fi
+
+# AI Subdomain Prediction (thorough mode only)
+if [[ "$SCAN_MODE" == "thorough" && -n "$ANTHROPIC_API_KEY" && -f "$SUBS_FILE" && -s "$SUBS_FILE" ]]; then
+    echo -e "      ${CYAN}[AI] Running subdomain prediction...${NC}"
+
+    # Get first domain from ROOT_DOMAINS for prediction
+    FIRST_DOMAIN=$(head -1 "$ROOT_DOMAINS" 2>/dev/null | tr -d ' ')
+
+    if [[ -n "$FIRST_DOMAIN" ]]; then
+        # Create temp file for predictions
+        AI_PREDICTIONS="${OUTPUT_DIR}/${PROGRAM_NAME}_ai_predictions.txt"
+
+        # Run AI prediction
+        python3 -m src.discovery.predict_subdomains "$FIRST_DOMAIN" "$SUBS_FILE" "$AI_PREDICTIONS" 2>/dev/null
+
+        if [[ -f "$AI_PREDICTIONS" && -s "$AI_PREDICTIONS" ]]; then
+            AI_PRED_COUNT=$(wc -l < "$AI_PREDICTIONS")
+            echo -e "      ${GREEN}✓ AI predicted $AI_PRED_COUNT new subdomains${NC}"
+
+            # Append predictions to subs file
+            cat "$AI_PREDICTIONS" >> "$SUBS_FILE"
+            sort -u "$SUBS_FILE" -o "$SUBS_FILE"
+
+            # Update count
+            SUBDOMAIN_COUNT=$(wc -l < "$SUBS_FILE")
+            echo -e "      ${GREEN}✓ Total subdomains: $SUBDOMAIN_COUNT${NC}"
+        fi
+    fi
+fi
 echo ""
 
 # Step 2: HTTP probing with tech detection (with proxy)

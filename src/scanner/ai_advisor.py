@@ -7,6 +7,7 @@ Provides:
 - User-Agent rotation (smart selection based on failures)
 - Tech stack detection (when regex is uncertain)
 - Subdomain prediction (pattern-based discovery)
+- Response caching to reduce API costs
 
 Design: Static methods ALWAYS run first. AI is only called as fallback.
 """
@@ -15,8 +16,10 @@ import os
 import json
 import time
 import random
+import hashlib
 from typing import Optional, Dict, List, Any
 from datetime import datetime
+from pathlib import Path
 
 
 class AIAdvisor:
@@ -61,7 +64,9 @@ class AIAdvisor:
         api_key: Optional[str] = None,
         enabled: bool = True,
         verbose: bool = False,
-        model: str = "claude-sonnet-4-20250514"
+        model: str = "claude-sonnet-4-20250514",
+        enable_cache: bool = True,
+        cache_dir: Optional[str] = None
     ):
         """
         Initialize AI Advisor.
@@ -70,6 +75,8 @@ class AIAdvisor:
             api_key: Anthropic API key (or uses ANTHROPIC_API_KEY env var)
             enabled: Whether AI features are enabled
             model: Claude model to use
+            enable_cache: Enable response caching to reduce API costs
+            cache_dir: Directory for cache files (default: ~/.cache/react2shell/ai)
         """
         self.api_key = api_key or os.environ.get('ANTHROPIC_API_KEY')
         self.enabled = enabled and bool(self.api_key)
@@ -81,9 +88,25 @@ class AIAdvisor:
         self.calls_made = 0
         self.cost_estimate = 0.0
         self.successful_suggestions = 0
+        self.cache_hits = 0
 
         # Track failed user agents per target to avoid reuse
         self._failed_user_agents: Dict[str, List[str]] = {}
+
+        # Cache configuration
+        self.enable_cache = enable_cache
+        if cache_dir:
+            self.cache_dir = Path(cache_dir)
+        else:
+            self.cache_dir = Path.home() / '.cache' / 'react2shell' / 'ai'
+
+        if self.enable_cache:
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+            except Exception as e:
+                if self.verbose:
+                    print(f"[AI] Cache disabled: {str(e)[:50]}")
+                self.enable_cache = False
 
         # Initialize client
         if self.enabled:
@@ -91,7 +114,8 @@ class AIAdvisor:
                 import anthropic
                 self.client = anthropic.Anthropic(api_key=self.api_key)
                 if self.verbose:
-                    print("[AI] AI Advisor initialized successfully")
+                    cache_status = "enabled" if self.enable_cache else "disabled"
+                    print(f"[AI] AI Advisor initialized (cache: {cache_status})")
             except ImportError:
                 print("[WARN] anthropic package not installed. Run: pip install anthropic")
                 self.enabled = False
@@ -100,6 +124,43 @@ class AIAdvisor:
                 print(f"[WARN] Failed to initialize AI Advisor: {str(e)[:100]}")
                 self.enabled = False
                 self.client = None
+
+    def _get_cache_key(self, method: str, *args) -> str:
+        """Generate a cache key from method name and arguments."""
+        key_data = f"{method}:{json.dumps(args, sort_keys=True, default=str)}"
+        return hashlib.md5(key_data.encode()).hexdigest()
+
+    def _get_cached(self, cache_key: str) -> Optional[Any]:
+        """Get cached response if available and not expired (24h TTL)."""
+        if not self.enable_cache:
+            return None
+
+        cache_file = self.cache_dir / f"{cache_key}.json"
+        try:
+            if cache_file.exists():
+                # Check if cache is expired (24 hours)
+                mtime = cache_file.stat().st_mtime
+                if time.time() - mtime < 86400:  # 24 hours
+                    with open(cache_file, 'r') as f:
+                        self.cache_hits += 1
+                        if self.verbose:
+                            print(f"[AI] Cache hit: {cache_key[:8]}...")
+                        return json.load(f)
+        except Exception:
+            pass
+        return None
+
+    def _set_cached(self, cache_key: str, data: Any) -> None:
+        """Store response in cache."""
+        if not self.enable_cache:
+            return
+
+        cache_file = self.cache_dir / f"{cache_key}.json"
+        try:
+            with open(cache_file, 'w') as f:
+                json.dump(data, f)
+        except Exception:
+            pass
 
     @property
     def is_available(self) -> bool:
@@ -186,6 +247,14 @@ class AIAdvisor:
         if not self.is_available:
             return None
 
+        # Check cache (key based on block signature, not URL - allows reuse across targets)
+        cache_key = self._get_cache_key(
+            "bypass", block_type, response_code, waf_type, sorted(failed_attempts)
+        )
+        cached = self._get_cached(cache_key)
+        if cached:
+            return cached
+
         # Truncate response body for prompt
         body_snippet = response_body[:500] if response_body else "(empty)"
 
@@ -250,6 +319,9 @@ Return ONLY valid JSON (no markdown, no explanation):
             if self.verbose:
                 print(f"[AI] Bypass suggestion: {result.get('technique', 'unknown')}")
 
+            # Cache successful result
+            self._set_cached(cache_key, result)
+
             return result
 
         except json.JSONDecodeError as e:
@@ -282,6 +354,12 @@ Return ONLY valid JSON (no markdown, no explanation):
         """
         if not self.is_available:
             return None
+
+        # Check cache (keyed by URL)
+        cache_key = self._get_cache_key("tech_stack", target_url)
+        cached = self._get_cached(cache_key)
+        if cached:
+            return cached
 
         prompt = f"""Analyze this HTTP response to identify the technology stack.
 
@@ -325,7 +403,12 @@ Return ONLY valid JSON:
                     text = text[4:]
                 text = text.strip()
 
-            return json.loads(text)
+            result = json.loads(text)
+
+            # Cache successful result
+            self._set_cached(cache_key, result)
+
+            return result
 
         except Exception as e:
             if self.verbose:
@@ -352,6 +435,20 @@ Return ONLY valid JSON:
 
         # Limit known subs to avoid huge prompts
         known_sample = known_subdomains[:50]
+
+        # Check cache (keyed by domain and known subdomain count range)
+        # Use count range to allow some cache reuse as subs are discovered
+        sub_count_bucket = (len(known_subdomains) // 10) * 10  # Bucket by 10s
+        cache_key = self._get_cache_key("subdomains", domain, sub_count_bucket)
+        cached = self._get_cached(cache_key)
+        if cached:
+            # Filter out any that are now known
+            known_prefixes = set()
+            for sub in known_subdomains:
+                if '.' in sub:
+                    prefix = sub.split('.')[0]
+                    known_prefixes.add(prefix.lower())
+            return [p for p in cached if p.lower() not in known_prefixes]
 
         prompt = f"""You are helping with authorized subdomain enumeration for a bug bounty program.
 
@@ -390,6 +487,9 @@ api
             text = response.content[0].text.strip()
             predictions = [line.strip() for line in text.split('\n') if line.strip()]
 
+            # Cache raw predictions (before filtering)
+            self._set_cached(cache_key, predictions)
+
             # Filter out any that are already known
             known_prefixes = set()
             for sub in known_subdomains:
@@ -414,8 +514,10 @@ api
         return {
             "enabled": self.enabled,
             "api_calls": self.calls_made,
+            "cache_hits": self.cache_hits,
             "estimated_cost": f"${self.cost_estimate:.3f}",
             "successful_suggestions": self.successful_suggestions,
+            "cache_enabled": self.enable_cache,
         }
 
     def log_success(self) -> None:

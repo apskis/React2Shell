@@ -322,13 +322,70 @@ class ReactScanner:
         if not response:
             result['assessment_reason'] = 'Unable to connect to target'
             return result
-        
+
         result['indicators'] = header_indicators
-        
+
         # Step 2: Check JavaScript bundles
         js_findings = self.detector.check_javascript_bundles(url, response)
         result['findings'] = js_findings
-        
+
+        # Step 2b: AI Tech Detection (when regex is uncertain)
+        # Only in smart/thorough modes when no clear React/RSC indicators found
+        ai_tech_analysis = None
+        if (self.mode_config.get('ai_tech_detect') and
+            self.ai_advisor and self.ai_advisor.is_available):
+
+            # Check if regex detection is uncertain
+            has_react_version = bool(js_findings.get('react_version'))
+            has_rsc_framework = bool(js_findings.get('rsc_frameworks'))
+            has_rsc_indicators = bool(js_findings.get('rsc_indicators'))
+
+            # In thorough mode, always use AI; in smart mode, only when uncertain
+            should_use_ai = (
+                self.mode_config.get('ai_all_tech') or  # thorough mode
+                (not has_react_version and not has_rsc_framework and not has_rsc_indicators)
+            )
+
+            if should_use_ai:
+                if self.verbose:
+                    self.log(f"[AI] Running tech stack analysis for {url}", "DEBUG")
+
+                # Get response headers and HTML for AI analysis
+                response_headers = dict(response.headers) if hasattr(response, 'headers') else {}
+                html_snippet = response.text[:2000] if hasattr(response, 'text') else ""
+
+                ai_tech_analysis = self.ai_advisor.analyze_tech_stack(
+                    target_url=url,
+                    response_headers=response_headers,
+                    html_snippet=html_snippet,
+                    js_snippet=js_findings.get('js_snippet', '')
+                )
+
+                if ai_tech_analysis:
+                    result['ai_tech_analysis'] = ai_tech_analysis
+
+                    # Merge AI findings into js_findings if more confident
+                    if ai_tech_analysis.get('confidence') in ['high', 'medium']:
+                        if ai_tech_analysis.get('react_version') and not has_react_version:
+                            js_findings['react_version'] = ai_tech_analysis['react_version']
+                            js_findings['react_version_source'] = 'ai'
+
+                        if ai_tech_analysis.get('framework') and not has_rsc_framework:
+                            js_findings['rsc_frameworks'] = [ai_tech_analysis['framework']]
+                            js_findings['framework_source'] = 'ai'
+
+                        if ai_tech_analysis.get('rsc_indicators'):
+                            existing = set(js_findings.get('rsc_indicators', []))
+                            existing.update(ai_tech_analysis['rsc_indicators'])
+                            js_findings['rsc_indicators'] = list(existing)
+
+                        if ai_tech_analysis.get('vulnerable_indicators'):
+                            js_findings['ai_vulnerable_indicators'] = ai_tech_analysis['vulnerable_indicators']
+
+                    if self.verbose:
+                        self.log(f"[AI] Tech analysis: {ai_tech_analysis.get('framework', 'unknown')} "
+                                f"(confidence: {ai_tech_analysis.get('confidence', 'unknown')})", "DEBUG")
+
         # Step 3: Check RSC endpoints
         endpoints = self.detector.check_rsc_endpoints(url)
 
