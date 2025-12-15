@@ -3,7 +3,7 @@
 # scan_program.sh - Full Attack Surface Scanner with Proxy Support
 # Subdomain enumeration + Tech detection + React filtering + React2Shell scanning + CVE Correlation
 #
-# Version: v2.32.0 - AI-adaptive bypass modes (--fast, --smart, --thorough)
+# Version: v2.33.0 - AI tech detection, subdomain prediction, response caching
 #
 
 set -e

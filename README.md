@@ -1,6 +1,6 @@
 # React2Shell Scanner
 
-**Version:** v2.32.0 | **Updated:** December 2025
+**Version:** v2.33.0 | **Updated:** December 2025
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and **AI-adaptive bypass** with intelligent fallback.
 
@@ -100,8 +100,10 @@ React2Shell v2.31.0 introduces **AI-adaptive bypass** - use Claude AI to generat
 | AI WAF bypass (when static fails) | No | Yes | Yes |
 | AI auth bypass (when static fails) | No | Yes | Yes |
 | AI tech detection (when unsure) | No | Yes | Yes |
+| AI subdomain prediction | No | No | Yes |
 | Smart User-Agent rotation | No | Yes | Yes |
 | Human-like delays | No | Yes | Yes |
+| Response caching (24h TTL) | No | Yes | Yes |
 | **Est. cost per 1k targets** | **$0** | **~$1** | **~$5-10** |
 
 ### How AI Bypass Works

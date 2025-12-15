@@ -3,7 +3,7 @@
 # scan.sh - React2Shell Scanner Wrapper
 # Simplified interface for attack surface scanning with AI-adaptive bypasses
 #
-# Version: v2.32.0 - Renamed from fast_scan.sh, AI-adaptive bypass modes
+# Version: v2.33.0 - AI tech detection, subdomain prediction, response caching
 #
 
 set -e
