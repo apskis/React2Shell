@@ -4,6 +4,8 @@
 
 Comprehensive scanner for CVE-2025-55182 (React Server Components RCE). Includes active RCE payload testing, OS fingerprinting, WAF bypass, callback verification, automatic NVD CVE correlation, and **AI-adaptive bypass** with intelligent fallback.
 
+> **Authorized use only.** Use this tool only on systems you are authorized to assess. Check each program's scope and rules before scanning. It sends active payloads, so a listed target is not permission by itself.
+
 ---
 
 ## Table of Contents
@@ -464,6 +466,8 @@ EOF
 ## Automatic Domain Updates
 
 Keep your `domains.txt` updated with the latest bug bounty targets from [bounty-targets-data](https://github.com/arkadiyt/bounty-targets-data).
+
+The list is a starting point, not permission. Remove any domain whose program does not allow automated scanning before you run a scan.
 
 ### Manual Update
 
